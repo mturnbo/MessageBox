@@ -41,9 +41,19 @@ export const handleDatabaseError = (error, operation) => {
     throw new DatabaseError(errorInfo.userMessage, error);
 };
 
+// http-errors convention (used by body-parser for e.g. malformed JSON): expose marks a message safe for clients
+const isExposedClientError = (error) => (
+    error.expose === true && error.status >= 400 && error.status < 500
+);
+
 export const handleError = (error, req, res, next) => {
     if (error instanceof CustomError || IsApiError(error)) {
         return res.status(error.statusCode).json({ error: { message: error.message } });
     }
-    return res.status(500).json({ error: { message: error.message } });
+    if (isExposedClientError(error)) {
+        return res.status(error.status).json({ error: { message: error.message } });
+    }
+    // Unexpected errors can carry SQL or stack details, so log them and send a generic message
+    (req.log ?? logger).error({ err: error }, 'Unhandled error');
+    return res.status(500).json({ error: { message: 'Internal Server Error' } });
 };
