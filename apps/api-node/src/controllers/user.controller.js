@@ -7,6 +7,19 @@ import { sendError } from "#utils/errorResponse.js";
 
 const defaultAttributes = ['id', 'username', 'email', 'firstName', 'lastName', 'deviceAddress', 'dateCreated', 'lastLogin'];
 
+// Full details for the caller's own record; other users get a summary without email, IP or timestamps (as in Python)
+const userView = (user, currentUserId) => {
+  if (user.id === currentUserId) {
+    return user;
+  }
+  return {
+    id: user.id,
+    username: user.username,
+    firstName: user.firstName,
+    lastName: user.lastName,
+  };
+};
+
 const UserController = {
   getAllUsers: async (req, res) => {
     try {
@@ -19,7 +32,7 @@ const UserController = {
         limit: limit,
         attributes: defaultAttributes
       });
-      res.status(200).json(users);
+      res.status(200).json(users.map(user => userView(user, req.user.id)));
     } catch (error) {
       sendError(res, 500, 'Internal Server Error');
     }
@@ -60,7 +73,7 @@ const UserController = {
         attributes: defaultAttributes,
       });
       if (user) {
-        res.status(200).json(user);
+        res.status(200).json(userView(user, req.user.id));
       } else {
         sendError(res, 404, 'User not found');
       }

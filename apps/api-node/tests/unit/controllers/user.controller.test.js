@@ -13,7 +13,8 @@ describe('UserController', () => {
     sandbox = sinon.createSandbox();
     req = {
       body: {},
-      params: {}
+      params: {},
+      user: { id: 1, username: 'user1' }
     };
     res = {
       status: jest.fn().mockReturnThis(),
@@ -46,7 +47,10 @@ describe('UserController', () => {
         attributes: defaultAttributes
       });
       expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith(mockUsers);
+      expect(res.json).toHaveBeenCalledWith([
+        mockUsers[0],
+        { id: 2, username: 'user2', firstName: 'Jane', lastName: 'Smith' }
+      ]);
     });
 
     it('should return users with custom limit and page', async () => {
@@ -65,7 +69,29 @@ describe('UserController', () => {
         attributes: defaultAttributes,
       });
       expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith(mockUsers);
+      expect(res.json).toHaveBeenCalledWith([
+        { id: 11, username: 'user11', firstName: undefined, lastName: undefined }
+      ]);
+    });
+
+    it('should return full details for the caller and only a summary for other users', async () => {
+      const mockUsers = [
+        {
+          id: 1, username: 'user1', email: 'user1@test.com', firstName: 'John', lastName: 'Doe',
+          deviceAddress: '10.0.0.1', dateCreated: '2026-01-01', lastLogin: '2026-11-01'
+        },
+        {
+          id: 2, username: 'user2', email: 'user2@test.com', firstName: 'Jane', lastName: 'Smith',
+          deviceAddress: '10.0.0.2', dateCreated: '2026-01-02', lastLogin: '2026-11-02'
+        }
+      ];
+      sandbox.stub(User, 'findAll').resolves(mockUsers);
+
+      await UserController.getAllUsers(req, res);
+
+      const [self, other] = res.json.mock.calls[0][0];
+      expect(self).toEqual(mockUsers[0]);
+      expect(other).toEqual({ id: 2, username: 'user2', firstName: 'Jane', lastName: 'Smith' });
     });
 
     it('should handle page 1 correctly with custom limit', async () => {
@@ -260,6 +286,34 @@ describe('UserController', () => {
 
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(mockUser);
+    });
+
+    it('should return only a summary when looking up another user', async () => {
+      req.params.id = 'otheruser';
+      sandbox.stub(User, 'findOne').resolves({
+        id: 2,
+        username: 'otheruser',
+        email: 'other@test.com',
+        firstName: 'Other',
+        lastName: 'User',
+        deviceAddress: '10.0.0.2',
+        dateCreated: '2026-01-02',
+        lastLogin: '2026-11-02'
+      });
+
+      await UserController.getUser(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ id: 2, username: 'otheruser', firstName: 'Other', lastName: 'User' });
+    });
+
+    it('should return only a summary when another user is looked up by email', async () => {
+      req.params.id = 'other@test.com';
+      sandbox.stub(User, 'findOne').resolves({ id: 2, username: 'otheruser', email: 'other@test.com', firstName: 'Other', lastName: 'User' });
+
+      await UserController.getUser(req, res);
+
+      expect(res.json.mock.calls[0][0]).not.toHaveProperty('email');
     });
 
     it('should return 404 when user not found', async () => {
