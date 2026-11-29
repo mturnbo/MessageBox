@@ -39,6 +39,8 @@ const mockMessages: Message[] = [
     id: 10,
     senderId: 1,
     recipientId: 2,
+    senderName: 'Alice Smith',
+    recipientName: 'Bob Jones',
     subject: 'Hey Bob',
     body: 'Just checking in',
     sentAt: now,
@@ -47,6 +49,8 @@ const mockMessages: Message[] = [
     id: 11,
     senderId: 1,
     recipientId: 2,
+    senderName: 'Alice Smith',
+    recipientName: 'Bob Jones',
     subject: 'Follow-up',
     body: 'Did you get my last message?',
     sentAt: now,
@@ -122,6 +126,27 @@ describe('SentMessagesComponent', () => {
 
       expect(component.messages().length).toBe(2);
       expect(component.messages()[0].recipientName).toBe('Bob Jones');
+    });
+
+    it('should use recipient names from the sent response without looking up each recipient', async () => {
+      await createComponent();
+      setupDefaultSpies();
+
+      fixture.detectChanges();
+      await flushAsync();
+
+      expect(userService.getUserById).toHaveBeenCalledTimes(1);
+      expect(userService.getUserById).toHaveBeenCalledWith('alice');
+    });
+
+    it('should fall back to the recipient id when the response has no recipient name', async () => {
+      await createComponent();
+      setupDefaultSpies([{ ...mockMessages[0], recipientName: undefined }]);
+
+      fixture.detectChanges();
+      await flushAsync();
+
+      expect(component.messages()[0].recipientName).toBe('User #2');
     });
 
     it('should show empty state when no sent messages', async () => {

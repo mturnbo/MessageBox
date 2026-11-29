@@ -41,6 +41,8 @@ const mockMessages: Message[] = [
     id: 1,
     senderId: 2,
     recipientId: 1,
+    senderName: 'Bob Jones',
+    recipientName: 'Alice Smith',
     subject: 'Hello',
     body: 'Hi there',
     sentAt: now,
@@ -50,6 +52,8 @@ const mockMessages: Message[] = [
     id: 2,
     senderId: 2,
     recipientId: 1,
+    senderName: 'Bob Jones',
+    recipientName: 'Alice Smith',
     subject: 'Meeting',
     body: 'Meeting at 3pm',
     sentAt: now,
@@ -90,8 +94,7 @@ describe('InboxComponent', () => {
   });
 
   /**
-   * Wait for all pending microtasks (including Promise.all chains inside
-   * enrichMessages) to flush before asserting on component state.
+   * Wait for all pending microtasks to flush before asserting on component state.
    * fixture.whenStable() alone doesn't wait for arbitrary Promise chains
    * in Vitest's jsdom environment, so we defer to the next event-loop tick.
    */
@@ -133,8 +136,30 @@ describe('InboxComponent', () => {
       await flushAsync();
 
       expect(component.messages().length).toBe(2);
-      // Both messages share senderId=2, so they should be enriched with Bob Jones
       expect(component.messages()[0].senderName).toBe('Bob Jones');
+    });
+
+    it('should use sender names from the inbox response without looking up each sender', async () => {
+      await createComponent();
+      setupDefaultSpies();
+
+      fixture.detectChanges();
+      await flushAsync();
+
+      // Only the logged-in user is looked up (by the inbox and its compose dialog), never a sender
+      const lookups = vi.mocked(userService.getUserById).mock.calls.map(([id]) => id);
+      expect(lookups.length).toBeGreaterThan(0);
+      expect(lookups.every((id) => id === 'alice')).toBe(true);
+    });
+
+    it('should fall back to the sender id when the response has no sender name', async () => {
+      await createComponent();
+      setupDefaultSpies([{ ...mockMessages[0], senderName: undefined }]);
+
+      fixture.detectChanges();
+      await flushAsync();
+
+      expect(component.messages()[0].senderName).toBe('User #2');
     });
 
     it('should show empty state when no messages', async () => {

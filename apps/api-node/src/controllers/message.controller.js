@@ -7,10 +7,27 @@ import sequelize from '#config/database.js';
 import Message from '#models/message.model.js';
 import Thread from '#models/thread.model.js';
 import ThreadMessage from '#models/thread-messages.model.js';
+import User from '#models/user.model.js';
 import { sendError } from '#utils/errorResponse.js';
 
 const formatTimestamp = () => new Date().toISOString().replace(/T/, ' ').replace(/\..+/g, '');
 const AUTO_IDEMPOTENCY_WINDOW_MS = 30 * 1000;
+
+const displayName = (user) => `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim() || user.username;
+
+// Adds senderName and recipientName using one users query, so clients don't look up each user
+const withUserNames = async (messages) => {
+  const userIds = [...new Set(messages.flatMap((message) => [message.senderId, message.recipientId]))];
+  const users = userIds.length
+    ? await User.findAll({ where: { id: userIds }, attributes: ['id', 'username', 'firstName', 'lastName'] })
+    : [];
+  const names = new Map(users.map((user) => [user.id, displayName(user)]));
+  return messages.map((message) => ({
+    ...message.toJSON(),
+    senderName: names.get(message.senderId) ?? null,
+    recipientName: names.get(message.recipientId) ?? null,
+  }));
+};
 
 const buildMessageRequestHash = (payload, replyToId = null) => createHash('sha256')
   .update(
@@ -141,7 +158,7 @@ const MessageController = {
         limit,
         offset,
       });
-      return res.status(200).json({ messages: rows, total: count, page, limit });
+      return res.status(200).json({ messages: await withUserNames(rows), total: count, page, limit });
     } catch (error) {
       return sendError(res, 500, 'Internal Server Error');
     }
@@ -167,7 +184,7 @@ const MessageController = {
         limit,
         offset,
       });
-      return res.status(200).json({ messages: rows, total: count, page, limit });
+      return res.status(200).json({ messages: await withUserNames(rows), total: count, page, limit });
     } catch (error) {
       return sendError(res, 500, 'Internal Server Error');
     }

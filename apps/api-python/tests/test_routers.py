@@ -1276,6 +1276,71 @@ def test_get_inbox_requires_auth(client, session, two_users):
     assert resp.status_code == 401
 
 
+def _rename(session, user, first_name, last_name):
+    user.first_name = first_name
+    user.last_name = last_name
+    session.add(user)
+    session.commit()
+
+
+def test_get_inbox_includes_sender_and_recipient_names(client, session, two_users):
+    alice, bob = two_users
+    _rename(session, bob, "Bob", "Jones")
+    make_message(session, alice.id, bob.id)
+    resp = client.get(f"/v1/messages/inbox?recipientId={bob.id}", headers=auth_headers("bob"))
+    message = resp.json()["messages"][0]
+    assert message["senderName"] == "Alice Smith"
+    assert message["recipientName"] == "Bob Jones"
+
+
+def test_get_sent_includes_recipient_name(client, session, two_users):
+    alice, bob = two_users
+    _rename(session, bob, "Bob", "Jones")
+    make_message(session, alice.id, bob.id)
+    resp = client.get(f"/v1/messages/sent?senderId={alice.id}", headers=auth_headers())
+    message = resp.json()["messages"][0]
+    assert message["recipientName"] == "Bob Jones"
+    assert message["senderName"] == "Alice Smith"
+
+
+def test_message_list_name_falls_back_to_username(client, session, two_users):
+    alice, bob = two_users
+    _rename(session, alice, "", "")
+    make_message(session, alice.id, bob.id)
+    resp = client.get(f"/v1/messages/inbox?recipientId={bob.id}", headers=auth_headers("bob"))
+    assert resp.json()["messages"][0]["senderName"] == "alice"
+
+
+def test_message_list_names_use_one_users_query(client, session, two_users):
+    alice, bob = two_users
+    carol = make_user(session, username="carol", email="carol@example.com")
+    for sender in (alice, carol, alice, carol):
+        make_message(session, sender.id, bob.id)
+
+    from sqlalchemy import event
+
+    user_queries = []
+
+    def count_user_selects(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().upper().startswith("SELECT") and "FROM users" in statement:
+            user_queries.append(statement)
+
+    engine = session.get_bind()
+    headers = auth_headers("bob")
+    event.listen(engine, "before_cursor_execute", count_user_selects)
+    try:
+        resp = client.get(f"/v1/messages/inbox?recipientId={bob.id}", headers=headers)
+    finally:
+        event.remove(engine, "before_cursor_execute", count_user_selects)
+
+    assert resp.status_code == 200
+    assert len(resp.json()["messages"]) == 4
+    # Every name on the page comes from a single IN lookup, not one query per sender
+    name_queries = [q for q in user_queries if " IN " in q]
+    assert len(name_queries) == 1
+    assert len(user_queries) <= 2
+
+
 # ── POST /messages/post ───────────────────────────────────────────────────────
 
 
