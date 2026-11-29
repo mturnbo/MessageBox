@@ -54,6 +54,10 @@ const UserController = {
       });
       res.status(201).json(newUser);
     } catch (error) {
+      // A concurrent request can take the username or email between the check and the insert
+      if (error.name === 'SequelizeUniqueConstraintError') {
+        return sendError(res, 409, 'Email or username already taken');
+      }
       sendError(res, 500, 'Internal Server Error');
     }
   },
@@ -99,6 +103,9 @@ const UserController = {
         sendError(res, 404, 'User not found');
       }
     } catch (error) {
+      if (error.name === 'SequelizeUniqueConstraintError') {
+        return sendError(res, 409, 'Email or username already taken');
+      }
       if (error.name === 'SequelizeValidationError') {
         const validationErrors = error.errors.map(err => (`Validation error on field ${err.path}: ${err.message}`));
         sendError(res, 400, 'User not updated', validationErrors);
