@@ -14,7 +14,6 @@ import { AuthService } from '../../core/services/auth.service';
 import { UserService } from '../../core/services/user.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { Message } from '../../models/message.model';
-import { User } from '../../models/user.model';
 import { MessageViewModalComponent } from '../message-view-modal/message-view-modal';
 
 @Component({
@@ -44,7 +43,6 @@ export class SentMessagesComponent implements OnInit, OnDestroy {
   showMessageView = signal(false);
 
   private destroy$ = new Subject<void>();
-  private userCache = new Map<number, User>();
   private currentUserId: number | null = null;
 
   constructor(
@@ -77,12 +75,15 @@ export class SentMessagesComponent implements OnInit, OnDestroy {
 
     this.messageService.getSent(this.currentUserId, this.page(), this.pageSize).subscribe({
       next: (page) => {
-        this.enrichMessages(page.messages).then((enriched) => {
-          this.messages.set(enriched);
-          this.totalRecords.set(page.total);
-          this.notificationService.setSentTotal(page.total);
-          this.loading.set(false);
-        });
+        this.messages.set(
+          page.messages.map((m) => ({
+            ...m,
+            recipientName: m.recipientName ?? `User #${m.recipientId}`,
+          })),
+        );
+        this.totalRecords.set(page.total);
+        this.notificationService.setSentTotal(page.total);
+        this.loading.set(false);
       },
       error: () => {
         this.loading.set(false);
@@ -92,35 +93,6 @@ export class SentMessagesComponent implements OnInit, OnDestroy {
           detail: 'Could not load sent messages.',
         });
       },
-    });
-  }
-
-  private async enrichMessages(messages: Message[]): Promise<Message[]> {
-    const recipientIds = [...new Set(messages.map((m) => m.recipientId))];
-    await Promise.all(
-      recipientIds.map((id) =>
-        this.userCache.has(id)
-          ? Promise.resolve()
-          : new Promise<void>((resolve) => {
-              this.userService.getUserById(id).subscribe({
-                next: (u) => {
-                  this.userCache.set(id, u);
-                  resolve();
-                },
-                error: () => resolve(),
-              });
-            }),
-      ),
-    );
-
-    return messages.map((m) => {
-      const recipient = this.userCache.get(m.recipientId);
-      return {
-        ...m,
-        recipientName: recipient
-          ? `${recipient.firstName} ${recipient.lastName}`.trim() || recipient.username
-          : `User #${m.recipientId}`,
-      };
     });
   }
 

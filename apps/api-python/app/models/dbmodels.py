@@ -187,8 +187,13 @@ class MessageOut(BaseModel):
         return unscope_client_message_id(info.data["sender_id"], value)
 
 
+class MessageListItem(MessageOut):
+    sender_name: str | None = None
+    recipient_name: str | None = None
+
+
 class MessageListResponse(BaseModel):
-    messages: list[MessageOut]
+    messages: list[MessageListItem]
     total: int
     page: int
     limit: int

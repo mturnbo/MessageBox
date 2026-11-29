@@ -14,6 +14,7 @@ from app.models.dbmodels import (
     ReplyToMessageRequest,
     Thread,
     ThreadMessage,
+    User,
     scope_client_message_id,
     unscope_client_message_id,
 )
@@ -63,6 +64,28 @@ def _find_thread_for_message(session, message_id):
     return session.get(Thread, thread_msg.thread_id)
 
 
+def _display_name(user: User) -> str:
+    full_name = f"{user.first_name or ''} {user.last_name or ''}".strip()
+    return full_name or user.username
+
+
+def _with_user_names(session: Session, messages: list[Message]) -> list[dict]:
+    """Add sender_name and recipient_name using one users query, so clients don't look up each user."""
+    user_ids = {m.sender_id for m in messages} | {m.recipient_id for m in messages}
+    names = {}
+    if user_ids:
+        users = session.exec(select(User).where(User.id.in_(user_ids))).all()
+        names = {user.id: _display_name(user) for user in users}
+    return [
+        {
+            **message.model_dump(),
+            "sender_name": names.get(message.sender_id),
+            "recipient_name": names.get(message.recipient_id),
+        }
+        for message in messages
+    ]
+
+
 def get_sent(session: Session, sender_id: int, limit: int = DEFAULT_LIMIT, page: int = 1) -> dict:
     page = max(page, 1)
     offset = (page - 1) * limit
@@ -76,7 +99,7 @@ def get_sent(session: Session, sender_id: int, limit: int = DEFAULT_LIMIT, page:
     total = session.exec(
         select(func.count(Message.id)).where(Message.sender_id == sender_id, Message.deleted_by_sender.is_(None))
     ).one()
-    return {"messages": messages, "total": total, "page": page, "limit": limit}
+    return {"messages": _with_user_names(session, messages), "total": total, "page": page, "limit": limit}
 
 
 def get_inbox(session: Session, recipient_id: int, limit: int = DEFAULT_LIMIT, page: int = 1) -> dict:
@@ -94,7 +117,7 @@ def get_inbox(session: Session, recipient_id: int, limit: int = DEFAULT_LIMIT, p
             Message.recipient_id == recipient_id, Message.deleted_by_recipient.is_(None)
         )
     ).one()
-    return {"messages": messages, "total": total, "page": page, "limit": limit}
+    return {"messages": _with_user_names(session, messages), "total": total, "page": page, "limit": limit}
 
 
 def get_message_by_id(session: Session, message_id: int) -> Message | None:

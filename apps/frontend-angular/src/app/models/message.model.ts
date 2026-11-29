@@ -10,7 +10,7 @@ export interface Message {
   readerAddress?: string;
   deletedBySender?: string;
   deletedByRecipient?: string;
-  // enriched fields (populated by frontend)
+  // returned by the inbox and sent endpoints
   senderName?: string;
   recipientName?: string;
 }

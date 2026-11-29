@@ -4,6 +4,7 @@ import MessageController from '#controllers/message.controller';
 import Message from '#models/message.model';
 import Thread from '#models/thread.model';
 import ThreadMessage from '#models/thread-messages.model';
+import User from '#models/user.model';
 import sequelize from '#config/database.js';
 
 describe('MessageController', () => {
@@ -520,6 +521,76 @@ describe('MessageController', () => {
 
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({ error: { message: 'Forbidden' } });
+    });
+  });
+
+  describe('message lists with user names', () => {
+    const row = (data) => ({ ...data, toJSON: () => ({ ...data }) });
+    const users = [
+      { id: 1, username: 'alice', firstName: 'Alice', lastName: 'Smith' },
+      { id: 2, username: 'bobjones', firstName: '', lastName: '' },
+      { id: 3, username: 'carol', firstName: 'Carol', lastName: null },
+    ];
+
+    it('should add senderName and recipientName to inbox messages using one users query', async () => {
+      req.query = { recipientId: '2' };
+      sandbox.stub(Message, 'findAndCountAll').resolves({
+        count: 3,
+        rows: [
+          row({ id: 10, senderId: 1, recipientId: 2 }),
+          row({ id: 11, senderId: 3, recipientId: 2 }),
+          row({ id: 12, senderId: 1, recipientId: 2 }),
+        ],
+      });
+      const findAll = sandbox.stub(User, 'findAll').resolves(users);
+
+      await MessageController.getInbox(req, res);
+
+      sandbox.assert.calledOnce(findAll);
+      expect(findAll.firstCall.args[0].where.id.sort()).toEqual([1, 2, 3]);
+      expect(findAll.firstCall.args[0].attributes).toEqual(['id', 'username', 'firstName', 'lastName']);
+      expect(res.status).toHaveBeenCalledWith(200);
+      const { messages, total } = res.json.mock.calls[0][0];
+      expect(total).toBe(3);
+      expect(messages.map((m) => [m.id, m.senderName, m.recipientName])).toEqual([
+        [10, 'Alice Smith', 'bobjones'],
+        [11, 'Carol', 'bobjones'],
+        [12, 'Alice Smith', 'bobjones'],
+      ]);
+    });
+
+    it('should add recipientName to sent messages', async () => {
+      req.query = { senderId: '1' };
+      sandbox.stub(Message, 'findAndCountAll').resolves({ count: 1, rows: [row({ id: 20, senderId: 1, recipientId: 3 })] });
+      sandbox.stub(User, 'findAll').resolves(users);
+
+      await MessageController.getSent(req, res);
+
+      const [message] = res.json.mock.calls[0][0].messages;
+      expect(message).toMatchObject({ id: 20, senderName: 'Alice Smith', recipientName: 'Carol' });
+    });
+
+    it('should return null names for users that no longer exist', async () => {
+      req.query = { recipientId: '2' };
+      sandbox.stub(Message, 'findAndCountAll').resolves({ count: 1, rows: [row({ id: 30, senderId: 99, recipientId: 2 })] });
+      sandbox.stub(User, 'findAll').resolves([users[1]]);
+
+      await MessageController.getInbox(req, res);
+
+      const [message] = res.json.mock.calls[0][0].messages;
+      expect(message.senderName).toBeNull();
+      expect(message.recipientName).toBe('bobjones');
+    });
+
+    it('should not query users for an empty page', async () => {
+      req.query = { recipientId: '2' };
+      sandbox.stub(Message, 'findAndCountAll').resolves({ count: 0, rows: [] });
+      const findAll = sandbox.stub(User, 'findAll');
+
+      await MessageController.getInbox(req, res);
+
+      expect(findAll.called).toBe(false);
+      expect(res.json).toHaveBeenCalledWith({ messages: [], total: 0, page: 1, limit: 10 });
     });
   });
 
