@@ -3,7 +3,7 @@ import sinon from 'sinon';
 import UserController from '#controllers/user.controller';
 import User from '#models/user.model';
 import UserService from '#services/user.service.js';
-import { Op } from 'sequelize';
+import { Op, UniqueConstraintError } from 'sequelize';
 import { QUERIES } from '#config/constants.js';
 
 describe('UserController', () => {
@@ -372,6 +372,27 @@ describe('UserController', () => {
       expect(res.status).toHaveBeenCalledTimes(1);
       expect(res.json).toHaveBeenCalledWith({ error: { message: 'Email or username already taken' } });
     });
+
+    it('should return 409 when a concurrent request takes the username or email before the insert', async () => {
+      req.body = { username: 'testuser', email: 'testuser@email.com', password: 'S3curePassword!' };
+      sandbox.stub(UserService, 'isEmailOrUsernameTaken').resolves(false);
+      sandbox.stub(User, 'create').rejects(new UniqueConstraintError({}));
+
+      await UserController.createUser(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(res.json).toHaveBeenCalledWith({ error: { message: 'Email or username already taken' } });
+    });
+
+    it('should still return 500 for other create errors', async () => {
+      req.body = { username: 'testuser', email: 'testuser@email.com', password: 'S3curePassword!' };
+      sandbox.stub(UserService, 'isEmailOrUsernameTaken').resolves(false);
+      sandbox.stub(User, 'create').rejects(new Error('connection lost'));
+
+      await UserController.createUser(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+    });
   })
 
   describe('updateUser', () => {
@@ -406,6 +427,29 @@ describe('UserController', () => {
       expect(mockUser.deviceAddress).toBe(updateData.deviceAddress);
 
       saveStub.restore();
+    });
+
+    it('should return 409 when the new username or email belongs to another user', async () => {
+      const mockUser = User.build({ id: 1, username: 'user1', email: 'user1@email.com' });
+      sandbox.stub(mockUser, 'save').rejects(new UniqueConstraintError({}));
+      sandbox.stub(User, 'findByPk').resolves(mockUser);
+      req.body = { id: 1, userUpdate: { username: 'taken' } };
+
+      await UserController.updateUser(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(res.json).toHaveBeenCalledWith({ error: { message: 'Email or username already taken' } });
+    });
+
+    it('should still return 400 for validation errors', async () => {
+      const mockUser = User.build({ id: 1, username: 'user1', email: 'user1@email.com' });
+      sandbox.stub(mockUser, 'save').callThrough();
+      sandbox.stub(User, 'findByPk').resolves(mockUser);
+      req.body = { id: 1, userUpdate: { email: 'not-an-email' } };
+
+      await UserController.updateUser(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
     });
   });
 

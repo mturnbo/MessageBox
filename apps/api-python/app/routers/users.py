@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.security import HTTPBearer
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.database import get_session
@@ -15,6 +16,17 @@ router = APIRouter(prefix="/users", tags=["users"])
 security = HTTPBearer()
 
 MAX_LIMIT = 100
+
+
+# The username/email checks can race a concurrent request, so the unique constraint has the final say
+def _commit_user(session: Session, user: User) -> None:
+    session.add(user)
+    try:
+        session.commit()
+    except IntegrityError as err:
+        session.rollback()
+        raise HTTPException(status_code=400, detail="Username or email already exists") from err
+    session.refresh(user)
 
 
 def _user_out(user: User) -> UserOut:
@@ -114,9 +126,7 @@ def create_user(
         created_at=datetime.now(UTC),
     )
 
-    session.add(new_user)
-    session.commit()
-    session.refresh(new_user)
+    _commit_user(session, new_user)
     return _user_out(new_user)
 
 
@@ -157,9 +167,7 @@ def update_user(
     if fields.device_address is not None:
         user.device_address = fields.device_address
 
-    session.add(user)
-    session.commit()
-    session.refresh(user)
+    _commit_user(session, user)
     return _user_out(user)
 
 

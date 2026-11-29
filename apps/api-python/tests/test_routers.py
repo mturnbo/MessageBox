@@ -1,6 +1,7 @@
 import bcrypt
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event, insert
 from sqlmodel import Session, SQLModel, create_engine, select
 from sqlmodel.pool import StaticPool
 
@@ -658,6 +659,67 @@ def test_register_requires_auth(client):
         },
     )
     assert resp.status_code == 401
+
+
+def insert_user_before_next_flush(session, username, email):
+    """Simulate a concurrent request that inserts a user after the duplicate checks pass."""
+
+    def insert_conflicting_user(sess, flush_context, instances):
+        sess.connection().execute(
+            insert(User).values(
+                username=username,
+                email=email,
+                first_name="Racer",
+                last_name="Racer",
+                password_hash="x",
+            )
+        )
+
+    event.listen(session, "before_flush", insert_conflicting_user, once=True)
+
+
+def test_register_duplicate_username_race_returns_400(client, session):
+    make_user(session)
+    headers = auth_headers()
+    insert_user_before_next_flush(session, "newuser", "racer@example.com")
+    resp = client.post("/v1/users/register", headers=headers, json=register_payload())
+    assert resp.status_code == 400
+    assert resp.json()["error"]["message"] == "Username or email already exists"
+
+
+def test_register_duplicate_email_race_returns_400(client, session):
+    make_user(session)
+    headers = auth_headers()
+    insert_user_before_next_flush(session, "racer", "new@example.com")
+    resp = client.post("/v1/users/register", headers=headers, json=register_payload())
+    assert resp.status_code == 400
+    assert session.exec(select(User).where(User.username == "newuser")).first() is None
+
+
+def test_update_username_race_returns_400_and_keeps_user_unchanged(client, session):
+    user = make_user(session)
+    headers = auth_headers()
+    insert_user_before_next_flush(session, "alice2", "racer@example.com")
+    resp = client.post(
+        "/v1/users/update",
+        headers=headers,
+        json={"id": user.id, "userUpdate": {"username": "alice2"}},
+    )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["message"] == "Username or email already exists"
+    session.refresh(user)
+    assert user.username == "alice"
+
+
+def test_session_usable_after_register_race(client, session):
+    make_user(session)
+    headers = auth_headers()
+    insert_user_before_next_flush(session, "newuser", "racer@example.com")
+    client.post("/v1/users/register", headers=headers, json=register_payload())
+    resp = client.post(
+        "/v1/users/register", headers=headers, json=register_payload(username="later", email="later@example.com")
+    )
+    assert resp.status_code == 201
 
 
 def register_payload(**overrides):
