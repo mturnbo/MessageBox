@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import sequelize from '#config/database.js';
+import logger from '#config/logger.js';
 
 const router = Router();
 
@@ -46,8 +47,6 @@ const router = Router();
  *                 database:
  *                   type: string
  *                   example: Disconnected
- *                 error:
- *                   type: string
  */
 router.get('/', async (req, res, next) => {
   try {
@@ -67,10 +66,11 @@ router.get('/', async (req, res, next) => {
       }
     });
   } catch (error) {
+    // The endpoint is unauthenticated, so connection details (host, port, user) stay in the log
+    (req.log ?? logger).error({ err: error }, 'Health check database ping failed');
     res.status(503).json({
       status: 'DOWN',
       database: 'Disconnected',
-      error: error.message
     });
   }
 });
