@@ -329,7 +329,7 @@ const MessageController = {
 
       const thread = await findThreadForMessage(messageId);
       if (!thread) {
-        return res.status(200).json({ thread: null, messages: [message] });
+        return res.status(200).json({ thread: null, messages: [{ ...message.toJSON(), replyTo: null }] });
       }
 
       const threadMessages = await ThreadMessage.findAll({

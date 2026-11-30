@@ -1522,7 +1522,7 @@ def test_idempotency_key_stored_with_sender_prefix_and_returned_unprefixed(clien
     inbox = client.get(f"/v1/messages/inbox?recipientId={bob.id}", headers=auth_headers("bob")).json()
     assert inbox["messages"][0]["clientMessageId"] == "my-key"
     thread = client.get(f"/v1/messages/{message_id}/thread", headers=auth_headers()).json()
-    assert thread["messages"][0]["client_message_id"] == "my-key"
+    assert thread["messages"][0]["clientMessageId"] == "my-key"
 
 
 def test_reply_idempotency_key_is_scoped_to_sender(client, session, two_users):
@@ -1704,8 +1704,16 @@ def test_get_thread_by_message_id(client, session, two_users):
     assert resp.status_code == 200
     body = resp.json()
     assert body["thread"] is not None
-    assert body["thread"]["origin_msg"] == parent.id
+    assert set(body["thread"]) == {"id", "originMsg", "dateCreated"}
+    assert body["thread"]["originMsg"] == parent.id
     assert len(body["messages"]) == 2
+    origin, reply = body["messages"]
+    assert origin["id"] == parent.id
+    assert origin["replyTo"] is None
+    assert reply["replyTo"] == parent.id
+    assert reply["senderId"] == bob.id
+    assert "sentAt" in reply
+    assert not any("_" in key for message in body["messages"] for key in message)
 
 
 def test_get_thread_no_thread(client, session, two_users):
@@ -1716,6 +1724,8 @@ def test_get_thread_no_thread(client, session, two_users):
     body = resp.json()
     assert body["thread"] is None
     assert len(body["messages"]) == 1
+    assert body["messages"][0]["senderId"] == alice.id
+    assert body["messages"][0]["replyTo"] is None
 
 
 def test_get_thread_not_found(client, session):
@@ -1993,7 +2003,7 @@ def test_non_party_cannot_read_thread_via_own_reply(client, session, two_users):
     assert resp.json() == {"error": {"message": "Message not found"}}
     thread = client.get(f"/v1/messages/{parent.id}/thread", headers=auth_headers("alice")).json()
     assert len(thread["messages"]) == 2
-    assert all(m["sender_id"] != carol.id for m in thread["messages"])
+    assert all(m["senderId"] != carol.id for m in thread["messages"])
 
 
 def test_sender_can_reply_to_own_message(client, session, two_users):

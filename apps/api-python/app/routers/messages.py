@@ -12,6 +12,7 @@ from app.models.dbmodels import (
     MessagePostResponse,
     ReadMessageRequest,
     ReplyToMessageRequest,
+    ThreadResponse,
     User,
 )
 from app.services import message_service
@@ -53,7 +54,7 @@ def get_sent(
     return message_service.get_sent(session, sender_id, limit, page)
 
 
-@router.get("/{id}/thread")
+@router.get("/{id}/thread", response_model=ThreadResponse)
 @limiter.limit(API_RATE_LIMIT)
 def get_thread(
     request: Request,
