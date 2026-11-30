@@ -703,6 +703,29 @@ describe('MessageController', () => {
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
+    it('should keep the first read time and address when an already-read message is viewed again', async () => {
+      const mockMessage = {
+        id: 1,
+        senderId: 100,
+        recipientId: 200,
+        readAt: '2023-12-31 08:00:00',
+        readerAddress: '10.0.0.1',
+        save: jest.fn().mockResolvedValue(true)
+      };
+
+      req.body = { id: 1, readerAddress: '192.168.1.1' };
+      req.user = { id: 200 };
+      sandbox.stub(Message, 'findByPk').resolves(mockMessage);
+
+      await MessageController.readMessage(req, res);
+
+      expect(mockMessage.readAt).toBe('2023-12-31 08:00:00');
+      expect(mockMessage.readerAddress).toBe('10.0.0.1');
+      expect(mockMessage.save).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ status: 'Message read successfully' });
+    });
+
     it('should handle errors when reading message', async () => {
       req.body = { id: 1, readerAddress: '192.168.1.1' };
       sandbox.stub(Message, 'findByPk').rejects(new Error('Database error'));
@@ -741,7 +764,8 @@ describe('MessageController', () => {
       await MessageController.deleteMessage(req, res);
 
       expect(mockMessage.deletedBySender).toBe(mockDate);
-      expect(mockMessage.save).toHaveBeenCalled();
+      expect(mockMessage.deletedByRecipient).toBeNull();
+      expect(mockMessage.save).toHaveBeenCalledTimes(1);
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith({
         status: 'Message deleted successfully by sender'
@@ -765,7 +789,8 @@ describe('MessageController', () => {
       await MessageController.deleteMessage(req, res);
 
       expect(mockMessage.deletedByRecipient).toBe(mockDate);
-      expect(mockMessage.save).toHaveBeenCalled();
+      expect(mockMessage.deletedBySender).toBeNull();
+      expect(mockMessage.save).toHaveBeenCalledTimes(1);
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith({
         status: 'Message deleted successfully by recipient'
@@ -800,6 +825,30 @@ describe('MessageController', () => {
       expect(mockMessage.save).not.toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({ error: { message: 'Not a party to this message' } });
+    });
+
+    it('should delete a self-addressed message on both sides with a single save', async () => {
+      const mockMessage = {
+        id: 1,
+        senderId: 100,
+        recipientId: 100,
+        deletedBySender: null,
+        deletedByRecipient: null,
+        save: jest.fn().mockResolvedValue(true)
+      };
+
+      req.body = {id: 1, deletedBy: 100};
+      sandbox.stub(Message, 'findByPk').resolves(mockMessage);
+
+      await MessageController.deleteMessage(req, res);
+
+      expect(mockMessage.deletedBySender).toBe('2024-01-01 12:00:00');
+      expect(mockMessage.deletedByRecipient).toBe('2024-01-01 12:00:00');
+      expect(mockMessage.save).toHaveBeenCalledTimes(1);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({
+        status: 'Message deleted successfully by recipient'
+      });
     });
 
     it('should handle errors when deleting message', async () => {
