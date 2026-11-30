@@ -377,9 +377,12 @@ const MessageController = {
       if (req.user.id !== message.recipientId) {
         return sendError(res, 403, 'Forbidden');
       }
-      message.readAt = formatTimestamp();
-      message.readerAddress = req.body.readerAddress;
-      await message.save();
+      // Keep the first read time and address; later views don't overwrite them
+      if (!message.readAt) {
+        message.readAt = formatTimestamp();
+        message.readerAddress = req.body.readerAddress;
+        await message.save();
+      }
       return res.status(200).json({ status: 'Message read successfully' });
     } catch (error) {
       return sendError(res, 500, 'Internal Server Error');
@@ -395,18 +398,18 @@ const MessageController = {
           return sendError(res, 403, 'Not a party to this message');
         }
 
+        // A message sent to yourself is deleted on both sides, with one save
         const deleteDate = formatTimestamp();
         let statusMsg = '';
         if (req.body.deletedBy === message.senderId) {
           message.deletedBySender = deleteDate;
-          await message.save();
           statusMsg = 'Message deleted successfully by sender';
         }
         if (req.body.deletedBy === message.recipientId) {
-          message.deletedByRecipient = formatTimestamp();
-          await message.save();
+          message.deletedByRecipient = deleteDate;
           statusMsg = 'Message deleted successfully by recipient';
         }
+        await message.save();
         return res.status(200).json({ status: statusMsg });
       }
       return sendError(res, 404, 'Message not found');
