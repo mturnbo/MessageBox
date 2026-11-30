@@ -191,12 +191,12 @@ Get the conversation thread for a message.
 **Response `200`:**
 ```json
 {
-  "thread": { "id": 3, "originMsg": 1, "createdAt": "..." },
+  "thread": { "id": 3, "originMsg": 1, "dateCreated": "..." },
   "messages": [ { ...message, "replyTo": null }, { ...message, "replyTo": 1 } ]
 }
 ```
 
-If the message has no thread, `thread` is `null` and `messages` contains only the original message.
+If the message has no thread, `thread` is `null` and `messages` contains only the original message, with `replyTo: null`.
 
 #### `POST /v1/messages/post`
 

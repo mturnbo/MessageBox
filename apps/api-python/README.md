@@ -22,7 +22,7 @@ uv run uvicorn app.main:app --reload   # development (hot reload, port 8000)
 uv run messagebox-api                  # production (port from PORT env var)
 ```
 
-Development server: `http://127.0.0.1:8000`  
+Development server: `http://127.0.0.1:8000`
 Interactive API docs: `http://127.0.0.1:8000/docs`
 
 ## Testing
@@ -117,7 +117,7 @@ Get users with page-based pagination.
 
 Get a single user by numeric ID, username, or email address.
 
-**Response `200`:** user object  
+**Response `200`:** user object
 **Response `404`:** user not found
 
 #### `POST /v1/users/register`
@@ -205,7 +205,7 @@ Get messages sent by a user. Excludes soft-deleted messages.
 
 Get a single message by ID.
 
-**Response `200`:** message object  
+**Response `200`:** message object
 **Response `404`:** message not found
 
 #### `GET /v1/messages/{id}/thread`
@@ -215,12 +215,12 @@ Get the conversation thread for a message.
 **Response `200`:**
 ```json
 {
-  "thread": { "id": 3, "originMsg": 1, "createdAt": "..." },
+  "thread": { "id": 3, "originMsg": 1, "dateCreated": "..." },
   "messages": [ { ...message, "replyTo": null }, { ...message, "replyTo": 1 } ]
 }
 ```
 
-If the message has no thread, `thread` is `null` and `messages` contains only the original message.
+If the message has no thread, `thread` is `null` and `messages` contains only the original message, with `replyTo: null`.
 
 #### `POST /v1/messages/post`
 
@@ -240,8 +240,8 @@ Create a new message. Supports idempotency via `clientMessageId` in the body or 
 
 `subject`, `body`, `senderAddress`, and `clientMessageId` are optional.
 
-**Response `201`:** [message post response](#message-post-response)  
-**Response `200`:** same message returned when request is an idempotency replay (`idempotencyReplayed: true`)  
+**Response `201`:** [message post response](#message-post-response)
+**Response `200`:** same message returned when request is an idempotency replay (`idempotencyReplayed: true`)
 **Response `409`:** same `clientMessageId` used with a different payload
 
 #### `POST /v1/messages/reply`
