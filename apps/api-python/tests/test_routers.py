@@ -8,7 +8,7 @@ from sqlmodel.pool import StaticPool
 from app.database import get_session
 from app.limiter import limiter
 from app.main import app
-from app.models.dbmodels import Message, User
+from app.models.dbmodels import Message, Thread, ThreadMessage, User
 from app.routers import auth as auth_router
 from app.utilites.password import (
     create_access_token,
@@ -1598,6 +1598,48 @@ def test_reply_to_message(client, session, two_users):
     assert body["threadId"] is not None
     assert body["replyTo"] == parent.id
     assert body["idempotencyReplayed"] is False
+
+
+def test_reply_creates_thread_and_link_together(client, session, two_users):
+    alice, bob = two_users
+    parent = make_message(session, alice.id, bob.id)
+    resp = client.post(
+        "/v1/messages/reply",
+        headers=auth_headers("bob"),
+        json={"reply_to_id": parent.id, "sender_id": bob.id, "recipient_id": alice.id, "body": "reply"},
+    )
+    assert resp.status_code == 201
+    reply_id = resp.json()["id"]
+    thread = session.exec(select(Thread).where(Thread.origin_msg == parent.id)).one()
+    link = session.exec(select(ThreadMessage).where(ThreadMessage.msg_id == reply_id)).one()
+    assert link.thread_id == thread.id
+    assert link.reply_to == parent.id
+
+
+def test_reply_failure_writes_nothing(client, session, two_users):
+    alice, bob = two_users
+    parent = make_message(session, alice.id, bob.id)
+    headers = auth_headers("bob")
+
+    def fail_on_thread_link(sess, flush_context, instances):
+        if any(isinstance(obj, ThreadMessage) for obj in sess.new):
+            raise RuntimeError("thread link write failed")
+
+    event.listen(session, "before_flush", fail_on_thread_link)
+    try:
+        with pytest.raises(RuntimeError):
+            client.post(
+                "/v1/messages/reply",
+                headers=headers,
+                json={"reply_to_id": parent.id, "sender_id": bob.id, "recipient_id": alice.id, "body": "reply"},
+            )
+    finally:
+        event.remove(session, "before_flush", fail_on_thread_link)
+
+    # Checked in the same transaction, so rows flushed before the failure would still be visible
+    assert session.exec(select(Thread)).all() == []
+    assert session.exec(select(ThreadMessage)).all() == []
+    assert [m.id for m in session.exec(select(Message)).all()] == [parent.id]
 
 
 def test_reply_to_nonexistent_message(client, session):
