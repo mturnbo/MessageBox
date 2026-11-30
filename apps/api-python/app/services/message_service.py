@@ -200,43 +200,43 @@ def create_message(
 def reply_to_message(
     session: Session,
     payload: ReplyToMessageRequest,
+    parent: Message,
     idempotency_key_header: str | None = None,
 ) -> tuple[Message, int | None, int, bool]:
-    parent = session.get(Message, payload.reply_to_id)
-    if not parent:
-        raise HTTPException(status_code=404, detail="Message not found")
-
     request_hash = _build_request_hash(payload, payload.reply_to_id)
     client_message_id = _resolve_client_message_id(
         payload.sender_id, idempotency_key_header, payload.client_message_id, request_hash, payload.reply_to_id
     )
     try:
-        thread = _find_thread_for_message(session, payload.reply_to_id)
-        if not thread:
-            thread = Thread(origin_msg=payload.reply_to_id)
-            session.add(thread)
+        # The thread, reply and thread link are written together or not at all. A savepoint is used because
+        # the session's transaction has already begun (auth and the parent lookup ran queries).
+        with session.begin_nested():
+            thread = _find_thread_for_message(session, parent.id)
+            if not thread:
+                thread = Thread(origin_msg=parent.id)
+                session.add(thread)
+                session.flush()
+
+            reply = Message(
+                sender_id=payload.sender_id,
+                recipient_id=payload.recipient_id,
+                subject=payload.subject,
+                body=payload.body,
+                sender_address=payload.sender_address,
+                client_message_id=client_message_id,
+            )
+            session.add(reply)
             session.flush()
 
-        reply = Message(
-            sender_id=payload.sender_id,
-            recipient_id=payload.recipient_id,
-            subject=payload.subject,
-            body=payload.body,
-            sender_address=payload.sender_address,
-            client_message_id=client_message_id,
-        )
-        session.add(reply)
-        session.flush()
-
-        thread_entry = ThreadMessage(
-            thread_id=thread.id,
-            msg_id=reply.id,
-            reply_to=payload.reply_to_id,
-        )
-        session.add(thread_entry)
+            thread_entry = ThreadMessage(
+                thread_id=thread.id,
+                msg_id=reply.id,
+                reply_to=parent.id,
+            )
+            session.add(thread_entry)
         session.commit()
         session.refresh(reply)
-        return reply, thread.id, payload.reply_to_id, False
+        return reply, thread.id, parent.id, False
 
     except IntegrityError:
         session.rollback()

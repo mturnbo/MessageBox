@@ -120,7 +120,7 @@ def reply_to_message(
         raise HTTPException(status_code=404, detail="Message not found")
     if current_user.id not in (parent.sender_id, parent.recipient_id):
         raise HTTPException(status_code=404, detail="Message not found")
-    message, thread_id, reply_to, replayed = message_service.reply_to_message(session, payload, idempotency_key)
+    message, thread_id, reply_to, replayed = message_service.reply_to_message(session, payload, parent, idempotency_key)
     if replayed:
         response.status_code = 200
     return MessagePostResponse.model_validate(
