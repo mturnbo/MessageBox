@@ -342,6 +342,23 @@ Extends the message object with thread metadata:
 }
 ```
 
+### Error Response
+
+Every error uses the same envelope. `details` is only present on validation errors.
+
+```json
+{
+  "error": {
+    "message": "Message not found",
+    "details": ["..."],
+    "requestId": "0b6f2c8e-3d4a-4c1b-9e7f-2a5d8c9b1e30"
+  }
+}
+```
+
+`requestId` matches the `X-Request-Id` response header and the request id in the server logs. Clients can send their own UUID in an `X-Request-Id` request header (the Angular app does this for every call); any other value is replaced with a generated UUID.
+
+
 ---
 
 ## Database

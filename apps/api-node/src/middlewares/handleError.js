@@ -2,6 +2,7 @@ import { CustomError } from './customError.js';
 import { DatabaseError } from './databaseError.js';
 import { IsApiError } from '#utils/ApiErrors.js';
 import logger from '#config/logger.js';
+import { sendError } from '#utils/errorResponse.js';
 
 export const handleDatabaseError = (error, operation) => {
     logger.error(error, `Database error during ${operation}`);
@@ -48,12 +49,12 @@ const isExposedClientError = (error) => (
 
 export const handleError = (error, req, res, next) => {
     if (error instanceof CustomError || IsApiError(error)) {
-        return res.status(error.statusCode).json({ error: { message: error.message } });
+        return sendError(res, error.statusCode, error.message);
     }
     if (isExposedClientError(error)) {
-        return res.status(error.status).json({ error: { message: error.message } });
+        return sendError(res, error.status, error.message);
     }
     // Unexpected errors can carry SQL or stack details, so log them and send a generic message
     (req.log ?? logger).error({ err: error }, 'Unhandled error');
-    return res.status(500).json({ error: { message: 'Internal Server Error' } });
+    return sendError(res, 500, 'Internal Server Error');
 };

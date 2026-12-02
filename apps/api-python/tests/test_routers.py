@@ -68,6 +68,13 @@ def auth_headers(username="alice"):
     return {"Authorization": f"Bearer {token}"}
 
 
+def error_body(resp):
+    """Error envelope with its per-request requestId removed, after checking it matches the X-Request-ID header."""
+    body = resp.json()
+    assert body["error"].pop("requestId") == resp.headers["x-request-id"]
+    return body
+
+
 # ── /users/auth ───────────────────────────────────────────────────────────────
 
 
@@ -110,7 +117,7 @@ def test_auth_unknown_user_same_response_as_wrong_password(client, session):
     wrong_password = client.post("/v1/auth", json={"username": "alice", "password": "wrong"})
     unknown_user = client.post("/v1/auth", json={"username": "ghost", "password": "wrong"})
     assert unknown_user.status_code == wrong_password.status_code == 401
-    assert unknown_user.json() == wrong_password.json()
+    assert error_body(unknown_user) == error_body(wrong_password)
 
 
 def test_auth_unknown_user_runs_bcrypt_against_dummy_hash(client, session, monkeypatch):
@@ -217,6 +224,7 @@ def test_auth_rate_limit_blocks_after_max_attempts(client, session):
         assert resp.status_code != 429, f"request {i + 1} blocked too early"
     resp = client.post("/v1/auth", json={"username": "nobody", "password": "wrong"})
     assert resp.status_code == 429
+    assert resp.json()["error"]["requestId"] == resp.headers["x-request-id"]
 
 
 def test_auth_rate_limit_allows_valid_login_before_limit(client, session):
@@ -580,7 +588,7 @@ def test_get_user_by_id_not_found(client, session):
     make_user(session)
     resp = client.get("/v1/users/9999", headers=auth_headers())
     assert resp.status_code == 404
-    assert resp.json() == {"error": {"message": "User not found"}}
+    assert error_body(resp) == {"error": {"message": "User not found"}}
 
 
 def test_get_user_by_id_requires_auth(client, session):
@@ -1165,7 +1173,7 @@ def test_unhandled_exception_returns_500_error_envelope(client, session, monkeyp
     safe_client = TestClient(app, raise_server_exceptions=False)
     resp = safe_client.get("/v1/messages/1", headers=auth_headers())
     assert resp.status_code == 500
-    assert resp.json() == {"error": {"message": "Internal Server Error"}}
+    assert error_body(resp) == {"error": {"message": "Internal Server Error"}}
     assert "hunter2" not in resp.text
 
 
@@ -1177,7 +1185,53 @@ def test_unhandled_exception_of_another_type_returns_500_error_envelope(client, 
     safe_client = TestClient(app, raise_server_exceptions=False)
     resp = safe_client.get("/v1/messages/1", headers=auth_headers())
     assert resp.status_code == 500
-    assert resp.json() == {"error": {"message": "Internal Server Error"}}
+    assert error_body(resp) == {"error": {"message": "Internal Server Error"}}
+
+
+CLIENT_REQUEST_ID = "0b6f2c8e-3d4a-4c1b-9e7f-2a5d8c9b1e30"
+
+
+def test_error_response_echoes_client_request_id(client, session):
+    make_user(session)
+    resp = client.get("/v1/users/9999", headers={**auth_headers(), "X-Request-ID": CLIENT_REQUEST_ID})
+    assert resp.status_code == 404
+    assert resp.headers["x-request-id"] == CLIENT_REQUEST_ID
+    assert resp.json()["error"]["requestId"] == CLIENT_REQUEST_ID
+
+
+def test_error_response_replaces_invalid_client_request_id(client, session):
+    make_user(session)
+    resp = client.get("/v1/users/9999", headers={**auth_headers(), "X-Request-ID": "not-a-uuid\nforged"})
+    request_id = resp.json()["error"]["requestId"]
+    assert request_id != "not-a-uuid\nforged"
+    assert request_id == resp.headers["x-request-id"]
+
+
+def test_validation_error_includes_request_id(client):
+    resp = client.post("/v1/auth", json={}, headers={"X-Request-ID": CLIENT_REQUEST_ID})
+    assert resp.status_code == 422
+    assert resp.json()["error"]["requestId"] == CLIENT_REQUEST_ID
+    assert resp.json()["error"]["details"]
+
+
+def test_unhandled_exception_includes_client_request_id(client, session, monkeypatch):
+    from app.services import message_service
+
+    make_user(session)
+    monkeypatch.setattr(message_service, "get_message_by_id", lambda *a, **k: 1 / 0)
+    safe_client = TestClient(app, raise_server_exceptions=False)
+    resp = safe_client.get("/v1/messages/1", headers={**auth_headers(), "X-Request-ID": CLIENT_REQUEST_ID})
+    assert resp.status_code == 500
+    assert resp.headers["x-request-id"] == CLIENT_REQUEST_ID
+    assert resp.json()["error"]["requestId"] == CLIENT_REQUEST_ID
+
+
+def test_success_response_body_has_no_request_id(client, session):
+    make_user(session)
+    resp = client.get("/v1/users/", headers=auth_headers())
+    assert resp.status_code == 200
+    assert "requestId" not in resp.text
+    assert resp.headers["x-request-id"]
 
 
 # ── GET /health ───────────────────────────────────────────────────────────────
@@ -1248,7 +1302,7 @@ def test_get_message_non_party_response_matches_missing_message(client, session,
     other = client.get(f"/v1/messages/{msg.id}", headers=auth_headers("carol"))
     missing = client.get("/v1/messages/99999", headers=auth_headers("carol"))
     assert other.status_code == missing.status_code == 404
-    assert other.json() == missing.json()
+    assert error_body(other) == error_body(missing)
 
 
 def test_get_message_by_id_requires_auth(client, session, two_users):
@@ -1264,7 +1318,7 @@ def test_get_message_by_id_not_found_for_non_party(client, session, two_users):
     msg = make_message(session, alice.id, bob.id)
     resp = client.get(f"/v1/messages/{msg.id}", headers=auth_headers("carol"))
     assert resp.status_code == 404
-    assert resp.json() == {"error": {"message": "Message not found"}}
+    assert error_body(resp) == {"error": {"message": "Message not found"}}
 
 
 # ── GET /messages/sent ────────────────────────────────────────────────────────
@@ -1747,7 +1801,7 @@ def test_get_thread_not_found_for_non_party(client, session, two_users):
     msg = make_message(session, alice.id, bob.id)
     resp = client.get(f"/v1/messages/{msg.id}/thread", headers=auth_headers("carol"))
     assert resp.status_code == 404
-    assert resp.json() == {"error": {"message": "Message not found"}}
+    assert error_body(resp) == {"error": {"message": "Message not found"}}
 
 
 # ── POST /messages/read ───────────────────────────────────────────────────────
@@ -1823,7 +1877,7 @@ def test_read_message_not_found_for_non_party(client, session, two_users):
         json={"id": msg.id, "reader_address": "1.2.3.4"},
     )
     assert resp.status_code == 404
-    assert resp.json() == {"error": {"message": "Message not found"}}
+    assert error_body(resp) == {"error": {"message": "Message not found"}}
     session.refresh(msg)
     assert msg.read_at is None
 
@@ -1865,7 +1919,7 @@ def test_delete_message_not_a_party(client, session, two_users):
         json={"id": msg.id, "deleted_by": carol.id},
     )
     assert resp.status_code == 404
-    assert resp.json() == {"error": {"message": "Message not found"}}
+    assert error_body(resp) == {"error": {"message": "Message not found"}}
 
 
 def test_delete_message_not_found(client, session):
@@ -1981,7 +2035,7 @@ def test_cannot_reply_to_message_as_non_party(client, session, two_users):
         json={"reply_to_id": parent.id, "sender_id": carol.id, "recipient_id": alice.id, "body": "intrude"},
     )
     assert resp.status_code == 404
-    assert resp.json() == {"error": {"message": "Message not found"}}
+    assert error_body(resp) == {"error": {"message": "Message not found"}}
     assert session.exec(select(Message).where(Message.sender_id == carol.id)).first() is None
 
 
@@ -2000,7 +2054,7 @@ def test_non_party_cannot_read_thread_via_own_reply(client, session, two_users):
         json={"reply_to_id": parent.id, "sender_id": carol.id, "recipient_id": carol.id, "body": "x"},
     )
     assert resp.status_code == 404
-    assert resp.json() == {"error": {"message": "Message not found"}}
+    assert error_body(resp) == {"error": {"message": "Message not found"}}
     thread = client.get(f"/v1/messages/{parent.id}/thread", headers=auth_headers("alice")).json()
     assert len(thread["messages"]) == 2
     assert all(m["senderId"] != carol.id for m in thread["messages"])

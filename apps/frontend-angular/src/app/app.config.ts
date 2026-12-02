@@ -9,6 +9,7 @@ import Aura from '@primeuix/themes/aura';
 import { routes } from './app.routes';
 import { authInterceptor } from './core/interceptors/auth.interceptor';
 import { refreshInterceptor } from './core/interceptors/refresh.interceptor';
+import { requestIdInterceptor } from './core/interceptors/request-id.interceptor';
 
 const SkyPreset = definePreset(Aura, {
   semantic: {
@@ -50,7 +51,7 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes, withRouterConfig({ onSameUrlNavigation: 'reload' })),
-    provideHttpClient(withInterceptors([authInterceptor, refreshInterceptor])),
+    provideHttpClient(withInterceptors([requestIdInterceptor, authInterceptor, refreshInterceptor])),
     provideAnimationsAsync(),
     providePrimeNG({
       theme: {

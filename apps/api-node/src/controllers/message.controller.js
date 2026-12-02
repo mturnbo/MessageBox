@@ -8,7 +8,7 @@ import Message from '#models/message.model.js';
 import Thread from '#models/thread.model.js';
 import ThreadMessage from '#models/thread-messages.model.js';
 import User from '#models/user.model.js';
-import { sendError } from '#utils/errorResponse.js';
+import { errorBody, sendError } from '#utils/errorResponse.js';
 
 const formatTimestamp = () => new Date().toISOString().replace(/T/, ' ').replace(/\..+/g, '');
 const AUTO_IDEMPOTENCY_WINDOW_MS = 30 * 1000;
@@ -237,7 +237,7 @@ const MessageController = {
         const isParticipant = parentMessage
           && (req.user.id === parentMessage.senderId || req.user.id === parentMessage.recipientId);
         if (!isParticipant) {
-          return { status: 404, payload: { error: { message: 'Message not found' } } };
+          return { status: 404, payload: errorBody(req, 'Message not found') };
         }
 
         let thread = await findThreadForMessage(replyToId, transaction);

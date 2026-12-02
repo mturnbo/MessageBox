@@ -4,10 +4,10 @@ import helmet from 'helmet';
 import path from 'path';
 import cookieParser from 'cookie-parser';
 import pinoHttp from 'pino-http';
-import { randomUUID } from 'crypto';
 import swaggerUi from 'swagger-ui-express';
 import swaggerSpec from '#config/swagger.js';
 import logger from '#config/logger.js';
+import { resolveRequestId } from '#utils/requestId.js';
 
 import indexRouter from '#routes/index.routes.js';
 import authRouter from '#routes/auth.routes.js';
@@ -33,7 +33,7 @@ const corsOptions = {
 const httpLogger = pinoHttp({
   logger,
   genReqId: (req, res) => {
-    const id = req.headers['x-request-id'] || randomUUID();
+    const id = resolveRequestId(req.headers['x-request-id']);
     res.setHeader('X-Request-Id', id);
     return id;
   },
