@@ -1,2 +1,3 @@
-export const notFound = (req, res) =>
-    res.status(404).json({ error: { message: "Route doesn't exist!" } });
+import { sendError } from '#utils/errorResponse.js';
+
+export const notFound = (req, res) => sendError(res, 404, "Route doesn't exist!");

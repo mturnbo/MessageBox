@@ -13,7 +13,7 @@ from app.logging_config import RequestLoggingMiddleware, configure_logging
 
 configure_logging()
 
-from asgi_correlation_id import CorrelationIdMiddleware
+from asgi_correlation_id import CorrelationIdMiddleware, correlation_id
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -43,28 +43,41 @@ def api_docs_urls(env: str) -> dict:
 app = FastAPI(title="MessageBox API", **api_docs_urls(os.getenv("ENV", "development")))
 
 
+def error_response(status_code: int, message: str, details: list[str] | None = None) -> JSONResponse:
+    """Error envelope for every API error; requestId lets a client report a failure we can find in the logs."""
+    error = {"message": message}
+    if details is not None:
+        error["details"] = details
+    request_id = correlation_id.get()
+    if request_id:
+        error["requestId"] = request_id
+    return JSONResponse(status_code=status_code, content={"error": error})
+
+
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
-    return JSONResponse(status_code=exc.status_code, content={"error": {"message": exc.detail}})
+    return error_response(exc.status_code, exc.detail)
 
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     details = [f"{'.'.join(str(part) for part in e['loc'])}: {e['msg']}" for e in exc.errors()]
-    return JSONResponse(
-        status_code=422,
-        content={"error": {"message": "Validation error", "details": details}},
-    )
+    return error_response(422, "Validation error", details)
 
 
 @app.exception_handler(RateLimitExceeded)
 async def rate_limit_exception_handler(request: Request, exc: RateLimitExceeded):
-    return JSONResponse(status_code=429, content={"error": {"message": f"Rate limit exceeded: {exc.detail}"}})
+    return error_response(429, f"Rate limit exceeded: {exc.detail}")
 
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
-    return JSONResponse(status_code=500, content={"error": {"message": "Internal Server Error"}})
+    # Starlette sends this response from outside CorrelationIdMiddleware, so set the header here
+    response = error_response(500, "Internal Server Error")
+    request_id = correlation_id.get()
+    if request_id:
+        response.headers["X-Request-ID"] = request_id
+    return response
 
 
 app.state.limiter = limiter
