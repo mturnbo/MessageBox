@@ -495,10 +495,11 @@ describe('MessageController', () => {
       });
     });
 
-    it('should return the single message when no thread exists', async () => {
+    it('should return the single message with a null replyTo when no thread exists', async () => {
       req.params.id = '10';
       req.user = { id: 100 };
-      const message = { id: 10, body: 'hello', senderId: 100, recipientId: 200 };
+      const fields = { id: 10, body: 'hello', senderId: 100, recipientId: 200 };
+      const message = { ...fields, toJSON: () => fields };
 
       sandbox.stub(Message, 'findByPk').resolves(message);
       sandbox.stub(Thread, 'findOne').resolves(null);
@@ -507,7 +508,7 @@ describe('MessageController', () => {
       await MessageController.getThreadByMessageId(req, res);
 
       expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith({ thread: null, messages: [message] });
+      expect(res.json).toHaveBeenCalledWith({ thread: null, messages: [{ ...fields, replyTo: null }] });
     });
 
     it('should return 403 when the authenticated user is neither the sender nor the recipient', async () => {

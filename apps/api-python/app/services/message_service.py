@@ -16,7 +16,6 @@ from app.models.dbmodels import (
     ThreadMessage,
     User,
     scope_client_message_id,
-    unscope_client_message_id,
 )
 
 DEFAULT_LIMIT = 10
@@ -124,12 +123,6 @@ def get_message_by_id(session: Session, message_id: int) -> Message | None:
     return session.get(Message, message_id)
 
 
-def _thread_message_dict(message: Message) -> dict:
-    data = message.model_dump()
-    data["client_message_id"] = unscope_client_message_id(message.sender_id, message.client_message_id)
-    return data
-
-
 def get_thread_by_message_id(session: Session, message_id: int) -> dict | None:
     message = session.get(Message, message_id)
     if not message:
@@ -137,7 +130,7 @@ def get_thread_by_message_id(session: Session, message_id: int) -> dict | None:
 
     thread = _find_thread_for_message(session, message_id)
     if not thread:
-        return {"thread": None, "messages": [_thread_message_dict(message)]}
+        return {"thread": None, "messages": [message.model_dump()]}
 
     thread_messages = session.exec(
         select(ThreadMessage).where(ThreadMessage.thread_id == thread.id).order_by(ThreadMessage.msg_id)
@@ -152,9 +145,9 @@ def get_thread_by_message_id(session: Session, message_id: int) -> dict | None:
         "thread": {
             "id": thread.id,
             "origin_msg": thread.origin_msg,
-            "created_at": thread.created_at,
+            "date_created": thread.created_at,
         },
-        "messages": [{**_thread_message_dict(msg), "reply_to": reply_index.get(msg.id)} for msg in messages],
+        "messages": [{**msg.model_dump(), "reply_to": reply_index.get(msg.id)} for msg in messages],
     }
 
 

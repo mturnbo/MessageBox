@@ -199,6 +199,22 @@ class MessageListResponse(BaseModel):
     limit: int
 
 
+class ThreadOut(BaseModel):
+    model_config = _camel
+    id: int
+    origin_msg: int
+    date_created: datetime
+
+
+class ThreadMessageItem(MessageOut):
+    reply_to: int | None = None
+
+
+class ThreadResponse(BaseModel):
+    thread: ThreadOut | None
+    messages: list[ThreadMessageItem]
+
+
 class MessagePostResponse(MessageOut):
     thread_id: int | None = None
     reply_to: int | None = None
