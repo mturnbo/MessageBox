@@ -75,6 +75,15 @@ def test_redact_sensitive_data_nested_and_camelcase():
     assert result["payment"]["cvv"] == "[REDACTED]"
 
 
+def test_redact_sensitive_data_cookie_headers():
+    event_dict = {"headers": {"Cookie": "mb_refresh_token=abc", "Set-Cookie": "mb_refresh_token=abc; HttpOnly"}}
+
+    result = redact_sensitive_data(None, "info", event_dict)
+
+    assert result["headers"]["Cookie"] == "[REDACTED]"
+    assert result["headers"]["Set-Cookie"] == "[REDACTED]"
+
+
 def test_redact_sensitive_data_within_list():
     event_dict = {"users": [{"passwordHash": "abc"}, {"ssn": "123-45-6789"}]}
 

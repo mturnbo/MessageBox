@@ -331,4 +331,71 @@ describe('API routes end to end', () => {
       });
     });
   });
+
+  describe('refresh token cookie (DEV-157)', () => {
+    const refreshCookie = (res) => res.headers['set-cookie'].find((c) => c.startsWith('mb_refresh_token='));
+    const cookieValue = (cookie) => cookie.split(';')[0].slice('mb_refresh_token='.length);
+
+    const login = async () => {
+      sandbox.stub(User, 'findOne').resolves(alice);
+      sandbox.stub(alice, 'checkPassword').resolves(true);
+      sandbox.stub(alice, 'save').resolves(alice);
+      return request(app).post('/v1/auth').send({ username: 'alice', password: 'secret' });
+    };
+
+    it('sets the refresh token in an httpOnly, Secure, SameSite=Strict cookie and leaves it out of the body', async () => {
+      const res = await login();
+
+      expect(res.status).toBe(200);
+      expect(Object.keys(res.body).sort()).toEqual(['token', 'username']);
+      const cookie = refreshCookie(res);
+      expect(cookie).toMatch(/; Path=\/v1\/auth\/refresh/);
+      expect(cookie).toMatch(/; HttpOnly/);
+      expect(cookie).toMatch(/; Secure/);
+      expect(cookie).toMatch(/; SameSite=Strict/);
+      const expires = new Date(cookie.match(/Expires=([^;]+)/)[1]);
+      expect(expires.getTime()).toBeGreaterThan(Date.now() + 6 * 24 * 60 * 60 * 1000);
+    });
+
+    it('issues a new access token from the login cookie', async () => {
+      const loginRes = await login();
+      const token = cookieValue(refreshCookie(loginRes));
+
+      const res = await request(app).post('/v1/auth/refresh').set('Cookie', `mb_refresh_token=${token}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ token: expect.any(String) });
+      const message = await request(app).get(`/v1/messages/${PARENT_ID}`).set('Authorization', `Bearer ${res.body.token}`);
+      expect(message.status).toBe(200);
+    });
+
+    it('rejects a refresh without the cookie, even with a token in the body', async () => {
+      const res = await request(app).post('/v1/auth/refresh').send({ refreshToken: signRefreshToken(alice) });
+
+      expect(res.status).toBe(401);
+      expect(res.body.error.message).toBeDefined();
+    });
+
+    it('rejects an access token in the refresh cookie', async () => {
+      const res = await request(app).post('/v1/auth/refresh').set('Cookie', `mb_refresh_token=${signAccessToken(alice)}`);
+
+      expect(res.status).toBe(401);
+    });
+
+    it('allows credentialed CORS requests from the frontend origin', async () => {
+      const res = await request(app).post('/v1/auth/logout').set('Origin', `http://localhost:${process.env.ORIGIN}`);
+
+      expect(res.headers['access-control-allow-credentials']).toBe('true');
+    });
+
+    it('clears the cookie on logout', async () => {
+      const res = await request(app).post('/v1/auth/logout');
+
+      expect(res.status).toBe(204);
+      const cookie = refreshCookie(res);
+      expect(cookie).toMatch(/^mb_refresh_token=;/);
+      expect(cookie).toMatch(/; Path=\/v1\/auth\/refresh/);
+      expect(cookie).toMatch(/Expires=Thu, 01 Jan 1970/);
+    });
+  });
 });

@@ -5,7 +5,6 @@ import { init, apiFetch } from './api.js';
 const MOCK_USER = {
   username: 'testuser',
   token: 'access-token',
-  refreshToken: 'refresh-token',
 };
 
 beforeEach(() => {

@@ -53,14 +53,6 @@ const options = {
           properties: {
             username: { type: 'string' },
             token: { type: 'string', description: 'Short-lived access token' },
-            refreshToken: { type: 'string', description: 'Long-lived refresh token (default 7d)' },
-          },
-        },
-        RefreshRequest: {
-          type: 'object',
-          required: ['refreshToken'],
-          properties: {
-            refreshToken: { type: 'string' },
           },
         },
         RefreshResponse: {

@@ -16,7 +16,8 @@ describe('AuthenticationController', () => {
     };
     res = {
       status: jest.fn().mockReturnThis(),
-      json: jest.fn().mockReturnThis()
+      json: jest.fn().mockReturnThis(),
+      cookie: jest.fn().mockReturnThis()
     };
   });
 
@@ -47,10 +48,10 @@ describe('AuthenticationController', () => {
       await AuthenticationController.authenticateUser(req, res);
 
       sandbox.assert.calledWith(User.findOne, expectedWhere('alice'));
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ username: 'alice', token: expect.any(String), refreshToken: expect.any(String) })
-      );
-      const { token, refreshToken } = res.json.mock.calls[0][0];
+      expect(res.json).toHaveBeenCalledWith({ username: 'alice', token: expect.any(String) });
+      const { token } = res.json.mock.calls[0][0];
+      const [cookieName, refreshToken] = res.cookie.mock.calls[0];
+      expect(cookieName).toBe('mb_refresh_token');
       const access = jwt.decode(token);
       const refresh = jwt.decode(refreshToken);
       expect(access).toMatchObject({ sub: '5', iss: 'messagebox-api-node', aud: 'messagebox' });
@@ -75,9 +76,8 @@ describe('AuthenticationController', () => {
       await AuthenticationController.authenticateUser(req, res);
 
       sandbox.assert.calledWith(User.findOne, expectedWhere('alice@example.com'));
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ username: 'alice', token: expect.any(String), refreshToken: expect.any(String) })
-      );
+      expect(res.json).toHaveBeenCalledWith({ username: 'alice', token: expect.any(String) });
+      expect(res.cookie).toHaveBeenCalledWith('mb_refresh_token', expect.any(String), expect.any(Object));
     });
 
     it('should throw 401 for an unknown user, the same as a wrong password', async () => {
@@ -87,6 +87,7 @@ describe('AuthenticationController', () => {
       await expect(AuthenticationController.authenticateUser(req, res))
         .rejects.toMatchObject({ statusCode: 401, message: 'Invalid credentials' });
       expect(res.json).not.toHaveBeenCalled();
+      expect(res.cookie).not.toHaveBeenCalled();
     });
 
     it('should run a cost-12 bcrypt compare for an unknown user to equalize timing', async () => {

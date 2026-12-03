@@ -29,7 +29,11 @@ export const AuthProvider = ({ children }) => {
     return stored;
   };
 
+  // Every request that fails to refresh calls logout, but only the first sends the logout request
   const logout = () => {
+    if (authService.loadStoredSession()) {
+      authService.logout();
+    }
     authService.clearSession();
     setUser(null);
   };

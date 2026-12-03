@@ -29,7 +29,7 @@ describe('RefreshController.refreshToken', () => {
 
   it('returns a new access token for a valid refresh token', async () => {
     sinon.stub(User, 'findByPk').resolves(ALICE);
-    const req = { body: { refreshToken: signRefreshToken(ALICE) } };
+    const req = { cookies: { mb_refresh_token: signRefreshToken(ALICE) } };
     const res = makeRes();
 
     await RefreshController.refreshToken(req, res);
@@ -43,25 +43,25 @@ describe('RefreshController.refreshToken', () => {
     expect(decoded.type).toBeUndefined();
   });
 
-  it('throws BadRequestError when refreshToken is missing', async () => {
-    const req = { body: {} };
-    await expect(RefreshController.refreshToken(req, makeRes())).rejects.toThrow();
+  it('throws UnauthorizedError when the refresh cookie is missing', async () => {
+    const req = { cookies: {}, body: { refreshToken: signRefreshToken(ALICE) } };
+    await expect(RefreshController.refreshToken(req, makeRes())).rejects.toMatchObject({ statusCode: 401 });
   });
 
   it('throws UnauthorizedError when token type is not refresh', async () => {
     sinon.stub(User, 'findByPk').resolves(ALICE);
-    const req = { body: { refreshToken: signAccessToken(ALICE) } };
+    const req = { cookies: { mb_refresh_token: signAccessToken(ALICE) } };
     await expect(RefreshController.refreshToken(req, makeRes())).rejects.toThrow();
   });
 
   it('throws UnauthorizedError for an invalid/expired token', async () => {
-    const req = { body: { refreshToken: 'not.a.valid.token' } };
+    const req = { cookies: { mb_refresh_token: 'not.a.valid.token' } };
     await expect(RefreshController.refreshToken(req, makeRes())).rejects.toThrow();
   });
 
   it('throws UnauthorizedError for a legacy username-only refresh token', async () => {
     const legacyToken = jwt.sign({ username: 'alice', type: 'refresh' }, SECRET, { expiresIn: '7d' });
-    const req = { body: { refreshToken: legacyToken } };
+    const req = { cookies: { mb_refresh_token: legacyToken } };
     await expect(RefreshController.refreshToken(req, makeRes())).rejects.toThrow();
   });
 
@@ -70,7 +70,7 @@ describe('RefreshController.refreshToken', () => {
     sinon.stub(User, 'findByPk').resolves(null);
     const res = makeRes();
 
-    await expect(RefreshController.refreshToken({ body: { refreshToken } }, res)).rejects.toThrow();
+    await expect(RefreshController.refreshToken({ cookies: { mb_refresh_token: refreshToken } }, res)).rejects.toThrow();
     expect(res.json).not.toHaveBeenCalled();
   });
 
@@ -79,7 +79,7 @@ describe('RefreshController.refreshToken', () => {
     sinon.stub(User, 'findByPk').resolves({ ...ALICE, passwordHash: '$2b$12$newhash' });
     const res = makeRes();
 
-    await expect(RefreshController.refreshToken({ body: { refreshToken } }, res)).rejects.toThrow();
+    await expect(RefreshController.refreshToken({ cookies: { mb_refresh_token: refreshToken } }, res)).rejects.toThrow();
     expect(res.json).not.toHaveBeenCalled();
   });
 });

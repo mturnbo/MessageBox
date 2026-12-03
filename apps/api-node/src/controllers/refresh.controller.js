@@ -1,10 +1,11 @@
-import { BadRequestError, UnauthorizedError } from '#utils/ApiErrors.js';
+import { UnauthorizedError } from '#utils/ApiErrors.js';
+import { REFRESH_COOKIE } from '#utils/refreshCookie.js';
 import { findTokenUser, signAccessToken, verifyToken } from '#utils/token.js';
 
 const RefreshController = {
   refreshToken: async (req, res, next) => {
-    const { refreshToken } = req.body;
-    if (!refreshToken) throw new BadRequestError();
+    const refreshToken = req.cookies?.[REFRESH_COOKIE];
+    if (!refreshToken) throw new UnauthorizedError();
 
     const payload = verifyToken(refreshToken);
     if (!payload || payload.type !== 'refresh') throw new UnauthorizedError();

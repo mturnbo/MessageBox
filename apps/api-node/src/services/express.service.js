@@ -24,6 +24,7 @@ const originPort = process.env.ORIGIN;
 const corsOptions = {
   origin: originPort ? `http://localhost:${originPort}` : false,
   methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
+  credentials: true,
   preflightContinue: true,
   optionsSuccessStatus: 204,
 };

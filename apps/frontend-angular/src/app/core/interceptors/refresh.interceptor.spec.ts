@@ -17,7 +17,7 @@ describe('refreshInterceptor', () => {
 
   beforeEach(() => {
     localStorage.clear();
-    localStorage.setItem('mb_user', JSON.stringify({ username: 'alice', token: 'old-tok', refreshToken: 'ref456' }));
+    localStorage.setItem('mb_user', JSON.stringify({ username: 'alice', token: 'old-tok' }));
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(withInterceptors([authInterceptor, refreshInterceptor])),
@@ -98,6 +98,7 @@ describe('refreshInterceptor', () => {
 
     ['/api/a', '/api/b'].forEach((url) => httpMock.expectOne(url).flush('Unauthorized', UNAUTHORIZED));
     httpMock.expectOne(isRefresh).flush('Unauthorized', UNAUTHORIZED);
+    httpMock.expectOne((r) => r.url.endsWith('/v1/auth/logout')).flush(null, { status: 204, statusText: 'No Content' });
 
     expect(errors).toBe(2);
     expect(logoutSpy).toHaveBeenCalled();

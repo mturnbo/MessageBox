@@ -1,11 +1,13 @@
 const TOKEN_KEY = 'mb_token';
 const USER_KEY = 'mb_user';
-const REFRESH_TOKEN_KEY = 'mb_refresh_token';
+// Older builds stored the refresh token here; it now lives only in an httpOnly cookie
+const LEGACY_REFRESH_TOKEN_KEY = 'mb_refresh_token';
 
 export async function login(credentials) {
   const res = await fetch('/v1/auth', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
     body: JSON.stringify(credentials),
   });
   if (!res.ok) {
@@ -15,29 +17,32 @@ export async function login(credentials) {
   return res.json();
 }
 
+// The browser sends the httpOnly refresh token cookie set at login
 export async function refreshToken() {
-  const storedRefresh = localStorage.getItem(REFRESH_TOKEN_KEY);
-  if (!storedRefresh) throw new Error('No refresh token stored');
   const res = await fetch('/v1/auth/refresh', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken: storedRefresh }),
+    credentials: 'include',
   });
   if (!res.ok) throw new Error('Token refresh failed');
   return res.json();
+}
+
+// Asks the API to clear the refresh token cookie; a failure does not block the local logout
+export async function logout() {
+  try {
+    await fetch('/v1/auth/logout', { method: 'POST', credentials: 'include' });
+  } catch {
+    // the cookie expires on its own
+  }
 }
 
 export function storeSession(loginResponse) {
   const user = {
     username: loginResponse.username,
     token: loginResponse.token,
-    refreshToken: loginResponse.refreshToken ?? null,
   };
   localStorage.setItem(TOKEN_KEY, loginResponse.token);
   localStorage.setItem(USER_KEY, JSON.stringify(user));
-  if (loginResponse.refreshToken) {
-    localStorage.setItem(REFRESH_TOKEN_KEY, loginResponse.refreshToken);
-  }
   return user;
 }
 
@@ -66,10 +71,16 @@ export function updateToken(newToken) {
 }
 
 export function loadStoredSession() {
+  localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY);
   const raw = localStorage.getItem(USER_KEY);
   if (!raw) return null;
   try {
-    return JSON.parse(raw);
+    const user = JSON.parse(raw);
+    if ('refreshToken' in user) {
+      delete user.refreshToken;
+      localStorage.setItem(USER_KEY, JSON.stringify(user));
+    }
+    return user;
   } catch {
     return null;
   }
@@ -78,7 +89,7 @@ export function loadStoredSession() {
 export function clearSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
-  localStorage.removeItem(REFRESH_TOKEN_KEY);
+  localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY);
 }
 
 export function getToken() {
