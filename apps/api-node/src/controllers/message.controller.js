@@ -9,6 +9,8 @@ import Thread from '#models/thread.model.js';
 import ThreadMessage from '#models/thread-messages.model.js';
 import User from '#models/user.model.js';
 import { errorBody, sendError } from '#utils/errorResponse.js';
+import { BadRequestError } from '#utils/ApiErrors.js';
+import { MAX_CLIENT_MESSAGE_ID_LENGTH, scopeClientMessageId } from '#utils/clientMessageId.js';
 
 const formatTimestamp = () => new Date().toISOString().replace(/T/, ' ').replace(/\..+/g, '');
 const AUTO_IDEMPOTENCY_WINDOW_MS = 30 * 1000;
@@ -42,16 +44,6 @@ const buildMessageRequestHash = (payload, replyToId = null) => createHash('sha25
   )
   .digest('hex');
 
-const buildIdempotencyKey = (req, requestHash) => {
-  const explicitKey = req.get('Idempotency-Key') || req.body.idempotencyKey;
-  if (explicitKey) {
-    return { key: explicitKey, explicit: true };
-  }
-
-  const bucket = Math.floor(Date.now() / AUTO_IDEMPOTENCY_WINDOW_MS);
-  return { key: `auto:${requestHash}:${bucket}`, explicit: false };
-};
-
 const buildMessageResponse = (message, threadId = null, replyTo = null, replayed = false) => {
   return {
     ...message.toJSON(),
@@ -61,15 +53,20 @@ const buildMessageResponse = (message, threadId = null, replyTo = null, replayed
   };
 };
 
+// Without an explicit key, identical requests within the window share one auto key (the hash includes senderId)
 const resolveClientMessageId = (req, payload, replyToId = null) => {
   const explicitKey = req.get('Idempotency-Key') || payload.clientMessageId;
   if (explicitKey) {
-    return explicitKey;
+    if (typeof explicitKey !== 'string' || explicitKey.length > MAX_CLIENT_MESSAGE_ID_LENGTH) {
+      throw new BadRequestError(
+        `clientMessageId must be a string of at most ${MAX_CLIENT_MESSAGE_ID_LENGTH} characters`
+      );
+    }
+    return scopeClientMessageId(payload.senderId, explicitKey);
   }
 
-  const requestHash = buildMessageRequestHash(payload, replyToId);
-  const { key } = buildIdempotencyKey(req, requestHash);
-  return key;
+  const bucket = Math.floor(Date.now() / AUTO_IDEMPOTENCY_WINDOW_MS);
+  return `auto:${buildMessageRequestHash(payload, replyToId)}:${bucket}`;
 };
 
 const isClientMessageIdConflict = (error) => {

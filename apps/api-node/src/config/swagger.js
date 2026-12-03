@@ -140,7 +140,7 @@ const options = {
             subject: { type: 'string' },
             body: { type: 'string' },
             senderAddress: { type: 'string', description: 'Must be a valid IP address' },
-            clientMessageId: { type: 'string', description: 'Idempotency key; auto-generated if omitted' },
+            clientMessageId: { type: 'string', maxLength: 200, description: 'Idempotency key, scoped to the sender; auto-generated if omitted' },
           },
         },
         ReplyRequest: {

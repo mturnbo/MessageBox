@@ -1,6 +1,7 @@
 // Message Model
 import {DataTypes, Model} from 'sequelize';
 import sequelize from '#config/database.js';
+import { unscopeClientMessageId } from '#utils/clientMessageId.js';
 
 class Message extends Model {};
 
@@ -32,6 +33,10 @@ Message.init({
     allowNull: true,
     unique: true,
     field: 'client_message_id',
+    // Responses show the key the client sent, without the stored sender prefix
+    get() {
+      return unscopeClientMessageId(this.getDataValue('senderId'), this.getDataValue('clientMessageId'));
+    },
   },
   body: {
     type: DataTypes.TEXT,

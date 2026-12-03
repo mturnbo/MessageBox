@@ -231,8 +231,11 @@ Create a new message. Supports idempotency via `clientMessageId` or the `Idempot
 
 `subject`, `body`, `senderAddress`, and `clientMessageId` are optional.
 
+Idempotency keys are scoped to the sender, so two users can use the same key. A key can be at most 200 characters.
+
 **Response `201`:** [Message post response](#message-post-response)
 **Response `200`:** same message returned when request is an idempotency replay
+**Response `400`:** `clientMessageId` or `Idempotency-Key` is longer than 200 characters
 **Response `409`:** same `clientMessageId` used with different payload
 
 #### `POST /v1/messages/reply`
