@@ -48,10 +48,16 @@ uv run pytest tests/ -v    # specific directory
 | `JWT_AUDIENCE`                 | `aud` claim set and required on tokens (default `messagebox`) |
 | `JWT_EXPIRATION_TIME`          | Access token lifetime in seconds (default `86400`)      |
 | `JWT_REFRESH_EXPIRATION_TIME`  | Refresh token lifetime in seconds (default `604800`)    |
-| `PORT`                         | Port to listen on in production (default `3000`)        |
-| `ORIGIN`                       | Allowed CORS origin port (default `4000`)               |
+| `PORT`                         | Port to listen on in production (default `8000`)        |
+| `ORIGIN`                       | Allowed CORS origin port (e.g. `4000`; unset allows only `http://localhost`) |
+| `AUTH_RATE_LIMIT_WINDOW_MS`    | Login and refresh rate limit window in ms (default `900000`) |
+| `AUTH_RATE_LIMIT_MAX`          | Login and refresh requests allowed per window (default `10`) |
+| `API_RATE_LIMIT_WINDOW_MS`     | API rate limit window in ms (default `60000`)           |
+| `API_RATE_LIMIT_MAX`           | API requests allowed per window (default `60`)          |
 | `ENV`                          | `production` disables `/docs`, `/redoc` and `/openapi.json` |
 | `RATE_LIMIT_STORAGE_URI`       | Rate limit counter storage (default `memory://`)        |
+
+Numeric values are checked at startup, and an invalid one stops the server with a `[CONFIG]` error. Ports must be between 1 and 65535 and the other numbers, including the JWT lifetimes in seconds, must be positive integers.
 
 The default `memory://` storage keeps rate limit counters per process. When running more than one process (for example PM2 cluster mode with `instances` above 1), point `RATE_LIMIT_STORAGE_URI` at shared storage such as `redis://localhost:6379` so limits apply across all processes. Redis storage needs the `redis` package (`uv add redis`).
 

@@ -8,6 +8,7 @@ import swaggerUi from 'swagger-ui-express';
 import swaggerSpec from '#config/swagger.js';
 import logger from '#config/logger.js';
 import { resolveRequestId } from '#utils/requestId.js';
+import { ORIGIN, SERVER_PORT } from '#config/validateEnv.js';
 
 import indexRouter from '#routes/index.routes.js';
 import authRouter from '#routes/auth.routes.js';
@@ -20,9 +21,8 @@ import { handleError } from '#middlewares/handleError.js';
 
 const __dirname = path.resolve();
 
-const originPort = process.env.ORIGIN;
 const corsOptions = {
-  origin: originPort ? `http://localhost:${originPort}` : false,
+  origin: ORIGIN ? `http://localhost:${ORIGIN}` : false,
   methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
   credentials: true,
   preflightContinue: true,
@@ -72,7 +72,7 @@ export const createApp = () => {
 const expressService = {
   init: async () => {
     try {
-      createApp().listen(process.env.SERVER_PORT || 3000);
+      createApp().listen(SERVER_PORT);
       logger.info("[EXPRESS] Express initialized");
     } catch (error) {
       logger.error(error, "[EXPRESS] Error during express service initialization");

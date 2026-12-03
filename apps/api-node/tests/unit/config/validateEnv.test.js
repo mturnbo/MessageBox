@@ -78,4 +78,76 @@ describe('validateEnv', () => {
     expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining('at least'));
     errorSpy.mockRestore();
   });
+
+  describe('numeric and duration vars', () => {
+    const NUMERIC_VARS = [
+      'SERVER_PORT', 'ORIGIN',
+      'AUTH_RATE_LIMIT_WINDOW_MS', 'AUTH_RATE_LIMIT_MAX',
+      'API_RATE_LIMIT_WINDOW_MS', 'API_RATE_LIMIT_MAX',
+    ];
+    const DURATION_VARS = ['JWT_EXPIRATION_TIME', 'JWT_REFRESH_EXPIRATION_TIME'];
+    let errorSpy;
+
+    beforeEach(() => {
+      errorSpy = jest.spyOn(logger, 'error');
+      Object.assign(process.env, ALL_REQUIRED);
+    });
+
+    afterEach(() => {
+      errorSpy.mockRestore();
+    });
+
+    describe.each(NUMERIC_VARS)('%s', (name) => {
+      it.each(['abc', '0', '-5', '1.5', '10s', '１０'])('exits for "%s"', (value) => {
+        process.env[name] = value;
+        validateEnv();
+        expect(exitSpy).toHaveBeenCalledWith(1);
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(`[CONFIG] ${name} must be`));
+      });
+
+      it('accepts a positive integer', () => {
+        process.env[name] = '1';
+        validateEnv();
+        expect(exitSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    it.each(['SERVER_PORT', 'ORIGIN'])('exits when %s is above 65535', (name) => {
+      process.env[name] = '65536';
+      validateEnv();
+      expect(errorSpy).toHaveBeenCalledWith(`[CONFIG] ${name} must be between 1 and 65535, got "65536"`);
+    });
+
+    it('accepts port 65535 and leaves unset optional vars alone', () => {
+      process.env.SERVER_PORT = '65535';
+      process.env.ORIGIN = '';
+      validateEnv();
+      expect(exitSpy).not.toHaveBeenCalled();
+    });
+
+    describe.each(DURATION_VARS)('%s', (name) => {
+      it.each(['3600', '1h', '7d', '30m', '45s', '2w'])('accepts "%s"', (value) => {
+        process.env[name] = value;
+        validateEnv();
+        expect(exitSpy).not.toHaveBeenCalled();
+      });
+
+      it.each(['abc', '0', '0h', '-1h', '1.5h', '7 days', '1ms', 'h'])('exits for "%s"', (value) => {
+        process.env[name] = value;
+        validateEnv();
+        expect(exitSpy).toHaveBeenCalledWith(1);
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(`[CONFIG] ${name} must be a number of seconds`));
+      });
+    });
+
+    it('reports every invalid var at once', () => {
+      process.env.SERVER_PORT = 'abc';
+      process.env.API_RATE_LIMIT_MAX = '0';
+      process.env.JWT_EXPIRATION_TIME = 'soon';
+      validateEnv();
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('SERVER_PORT'));
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('API_RATE_LIMIT_MAX'));
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('JWT_EXPIRATION_TIME'));
+    });
+  });
 });

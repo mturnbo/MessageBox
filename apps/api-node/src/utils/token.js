@@ -2,7 +2,9 @@
 import { createHash } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import User from '#models/user.model.js';
-import { JWT_AUDIENCE, JWT_ISSUER, JWT_SECRET } from '#config/validateEnv.js';
+import {
+  JWT_AUDIENCE, JWT_EXPIRATION_TIME, JWT_ISSUER, JWT_REFRESH_EXPIRATION_TIME, JWT_SECRET,
+} from '#config/validateEnv.js';
 
 const ALGORITHM = 'HS256';
 
@@ -25,13 +27,13 @@ const signOptions = (expiresIn) => ({
 export const signAccessToken = (user) => jwt.sign(
   tokenClaims(user),
   JWT_SECRET,
-  signOptions(process.env.JWT_EXPIRATION_TIME)
+  signOptions(JWT_EXPIRATION_TIME)
 );
 
 export const signRefreshToken = (user) => jwt.sign(
   { ...tokenClaims(user), type: 'refresh' },
   JWT_SECRET,
-  signOptions(process.env.JWT_REFRESH_EXPIRATION_TIME ?? '7d')
+  signOptions(JWT_REFRESH_EXPIRATION_TIME)
 );
 
 // Returns the payload, or null if the token is invalid, expired, from another issuer/audience, or has no sub
