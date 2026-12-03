@@ -255,6 +255,9 @@ def read_message(session: Session, message_id: int, reader_address: str | None) 
     message = session.get(Message, message_id)
     if not message:
         return None
+    # Only the first read is recorded; later views keep the original time and address
+    if message.read_at is not None:
+        return message
     message.read_at = datetime.now(UTC)
     message.reader_address = reader_address
     session.add(message)
