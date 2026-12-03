@@ -25,6 +25,7 @@ _SENSITIVE_FIELDS = {
     "refreshtoken",
     "authorization",
     "cookie",
+    "set-cookie",
     "creditcard",
     "cardnumber",
     "cvv",

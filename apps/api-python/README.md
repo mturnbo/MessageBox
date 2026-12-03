@@ -85,6 +85,21 @@ Login. Accepts username **or** email address in the `username` field.
 { "username": "alice", "token": "<jwt>", "token_type": "bearer" }
 ```
 
+The refresh token is not in the body. It is set as the `mb_refresh_token` cookie with `HttpOnly`, `Secure`, `SameSite=Strict` and `Path=/v1/auth/refresh`, so page scripts cannot read it.
+
+#### `POST /v1/auth/refresh`
+
+Exchange the refresh token cookie for a new access token. No body is needed. Browsers on another origin must send the request with credentials. Returns `401` when the cookie is missing or invalid.
+
+**Response `200`:**
+```json
+{ "token": "<jwt>" }
+```
+
+#### `POST /v1/auth/logout`
+
+Clear the refresh token cookie. Returns `204`.
+
 ---
 
 ### Users

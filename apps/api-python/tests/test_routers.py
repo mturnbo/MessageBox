@@ -75,6 +75,19 @@ def error_body(resp):
     return body
 
 
+def refresh_set_cookie(resp):
+    """The mb_refresh_token Set-Cookie header from a response."""
+    return next(h for h in resp.headers.get_list("set-cookie") if h.startswith("mb_refresh_token="))
+
+
+def login_refresh_token(resp):
+    return refresh_set_cookie(resp).split(";")[0].removeprefix("mb_refresh_token=")
+
+
+def post_refresh(client, refresh_token):
+    return client.post("/v1/auth/refresh", headers={"Cookie": f"mb_refresh_token={refresh_token}"})
+
+
 # ── /users/auth ───────────────────────────────────────────────────────────────
 
 
@@ -85,8 +98,42 @@ def test_auth_returns_token(client, session):
     body = resp.json()
     assert body["username"] == "alice"
     assert "token" in body
-    assert "refreshToken" in body
+    assert "refreshToken" not in body
     assert body["token_type"] == "bearer"
+
+
+def test_auth_sets_refresh_token_cookie(client, session):
+    make_user(session)
+    resp = client.post("/v1/auth", json={"username": "alice", "password": "secret"})
+    cookie = refresh_set_cookie(resp)
+    assert "HttpOnly" in cookie
+    assert "Secure" in cookie
+    assert "SameSite=strict" in cookie
+    assert "Path=/v1/auth/refresh" in cookie
+    assert "Max-Age=604800" in cookie
+    assert decode_token(login_refresh_token(resp))["type"] == "refresh"
+
+
+def test_auth_failure_sets_no_refresh_cookie(client, session):
+    make_user(session)
+    resp = client.post("/v1/auth", json={"username": "alice", "password": "wrong"})
+    assert resp.status_code == 401
+    assert "set-cookie" not in resp.headers
+
+
+def test_logout_clears_refresh_token_cookie(client):
+    resp = client.post("/v1/auth/logout")
+    assert resp.status_code == 204
+    cookie = refresh_set_cookie(resp)
+    assert cookie.startswith('mb_refresh_token="";')
+    assert "Max-Age=0" in cookie
+    assert "Path=/v1/auth/refresh" in cookie
+
+
+def test_cors_allows_credentials_from_frontend_origin(client):
+    resp = client.post("/v1/auth/logout", headers={"Origin": "http://localhost"})
+    assert resp.headers["access-control-allow-credentials"] == "true"
+    assert resp.headers["access-control-allow-origin"] == "http://localhost"
 
 
 def test_auth_wrong_password(client, session):
@@ -237,14 +284,19 @@ def test_auth_rate_limit_allows_valid_login_before_limit(client, session):
 def test_refresh_token_returns_new_access_token(client, session):
     make_user(session)
     login = client.post("/v1/auth", json={"username": "alice", "password": "secret"})
-    refresh_token = login.json()["refreshToken"]
-    resp = client.post("/v1/auth/refresh", json={"refreshToken": refresh_token})
+    resp = post_refresh(client, login_refresh_token(login))
     assert resp.status_code == 200
     assert "token" in resp.json()
 
 
+def test_refresh_token_rejects_missing_cookie(client, session):
+    user = make_user(session)
+    resp = client.post("/v1/auth/refresh", json={"refreshToken": create_refresh_token(token_claims(user))})
+    assert resp.status_code == 401
+
+
 def test_refresh_token_rejects_invalid_token(client, session):
-    resp = client.post("/v1/auth/refresh", json={"refreshToken": "not.a.valid.token"})
+    resp = post_refresh(client, "not.a.valid.token")
     assert resp.status_code == 401
 
 
@@ -252,7 +304,7 @@ def test_refresh_token_rejects_access_token_as_refresh(client, session):
     make_user(session)
     login = client.post("/v1/auth", json={"username": "alice", "password": "secret"})
     access_token = login.json()["token"]
-    resp = client.post("/v1/auth/refresh", json={"refreshToken": access_token})
+    resp = post_refresh(client, access_token)
 
     assert resp.status_code == 401
 
@@ -260,7 +312,7 @@ def test_refresh_token_rejects_access_token_as_refresh(client, session):
 def test_refresh_token_rejected_as_access_token(client, session):
     make_user(session)
     login = client.post("/v1/auth", json={"username": "alice", "password": "secret"})
-    refresh_token = login.json()["refreshToken"]
+    refresh_token = login_refresh_token(login)
     resp = client.get("/v1/users/", headers={"Authorization": f"Bearer {refresh_token}"})
 
     assert resp.status_code == 401
@@ -273,7 +325,7 @@ def test_auth_token_subject_is_user_id(client, session):
     user = make_user(session)
     login = client.post("/v1/auth", json={"username": "alice", "password": "secret"})
     assert decode_token(login.json()["token"])["sub"] == str(user.id)
-    assert decode_token(login.json()["refreshToken"])["sub"] == str(user.id)
+    assert decode_token(login_refresh_token(login))["sub"] == str(user.id)
 
 
 def _signed_token(user, **overrides):
@@ -298,8 +350,8 @@ def test_issued_tokens_include_issuer_and_audience(client, session):
     from app.config import JWT_AUDIENCE, JWT_ISSUER
 
     make_user(session)
-    login = client.post("/v1/auth", json={"username": "alice", "password": "secret"}).json()
-    for token in (login["token"], login["refreshToken"]):
+    login = client.post("/v1/auth", json={"username": "alice", "password": "secret"})
+    for token in (login.json()["token"], login_refresh_token(login)):
         payload = decode_token(token)
         assert payload["iss"] == JWT_ISSUER
         assert payload["aud"] == JWT_AUDIENCE
@@ -331,7 +383,7 @@ def test_token_with_missing_or_wrong_issuer_or_audience_rejected(client, session
 def test_refresh_token_with_wrong_audience_rejected(client, session):
     user = make_user(session)
     token = _signed_token(user, type="refresh", aud="some-other-audience")
-    resp = client.post("/v1/auth/refresh", json={"refreshToken": token})
+    resp = post_refresh(client, token)
     assert resp.status_code == 401
 
 
@@ -394,14 +446,14 @@ def test_refresh_rejected_for_deleted_user(client, session):
     refresh_token = create_refresh_token(token_claims(user))
     session.delete(user)
     session.commit()
-    resp = client.post("/v1/auth/refresh", json={"refreshToken": refresh_token})
+    resp = post_refresh(client, refresh_token)
     assert resp.status_code == 401
 
 
 def test_refresh_rejects_legacy_username_subject(client, session):
     make_user(session)
     refresh_token = create_refresh_token({"sub": "alice"})
-    resp = client.post("/v1/auth/refresh", json={"refreshToken": refresh_token})
+    resp = post_refresh(client, refresh_token)
     assert resp.status_code == 401
 
 
@@ -426,7 +478,7 @@ def test_password_change_revokes_refresh_token(client, session):
         headers=auth_headers(),
         json={"id": user.id, "userUpdate": {"password": "new-secret"}},
     )
-    resp = client.post("/v1/auth/refresh", json={"refreshToken": refresh_token})
+    resp = post_refresh(client, refresh_token)
     assert resp.status_code == 401
 
 
@@ -476,7 +528,7 @@ def test_reused_user_id_does_not_accept_old_token(client, session):
 def test_refreshed_access_token_authenticates_same_user(client, session):
     user = make_user(session)
     refresh_token = create_refresh_token(token_claims(user))
-    token = client.post("/v1/auth/refresh", json={"refreshToken": refresh_token}).json()["token"]
+    token = post_refresh(client, refresh_token).json()["token"]
     assert decode_token(token)["sub"] == str(user.id)
     resp = client.get("/v1/users/", headers={"Authorization": f"Bearer {token}"})
     assert resp.status_code == 200

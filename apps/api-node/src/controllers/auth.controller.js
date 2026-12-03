@@ -4,6 +4,7 @@ import bcrypt from 'bcrypt';
 import { Op } from 'sequelize';
 import { BadRequestError, UnauthorizedError } from "#utils/ApiErrors.js";
 import { signAccessToken, signRefreshToken } from "#utils/token.js";
+import { clearRefreshCookie, setRefreshCookie } from "#utils/refreshCookie.js";
 
 // Cost-12 bcrypt hash compared against for unknown users, so they take as long as a wrong password
 const DUMMY_PASSWORD_HASH = '$2b$12$Q5LeKKxjrqPEr8DEtozmfeDflxCMMRPT7kGQALi2/2PWBdDvBYbGm';
@@ -33,11 +34,14 @@ const AuthenticationController = {
     user.lastLogin = new Date().toISOString().replace(/T/, ' ').replace(/\..+/g, '')
     await user.save();
 
-    const token = signAccessToken(user);
-    const refreshToken = signRefreshToken(user);
+    setRefreshCookie(res, signRefreshToken(user));
+    res.json({ username: user.username, token: signAccessToken(user) });
+  },
 
-    res.json({ username: user.username, token, refreshToken });
-  }
+  logout: (req, res) => {
+    clearRefreshCookie(res);
+    res.status(204).end();
+  },
 }
 
 export default AuthenticationController;

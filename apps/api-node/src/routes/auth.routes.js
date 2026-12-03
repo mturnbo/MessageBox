@@ -10,7 +10,7 @@ const router = Router();
  * /auth:
  *   post:
  *     summary: Login
- *     description: Authenticate with username or email + password. Returns access and refresh tokens.
+ *     description: Authenticate with username or email + password. Returns an access token and sets the refresh token in an httpOnly cookie.
  *     tags: [Auth]
  *     requestBody:
  *       required: true
@@ -21,6 +21,11 @@ const router = Router();
  *     responses:
  *       200:
  *         description: Login successful
+ *         headers:
+ *           Set-Cookie:
+ *             description: httpOnly, Secure, SameSite=Strict refresh token cookie scoped to /v1/auth/refresh
+ *             schema:
+ *               type: string
  *         content:
  *           application/json:
  *             schema:
@@ -39,14 +44,8 @@ router.post('/', authRateLimiter, AuthenticationController.authenticateUser);
  * /auth/refresh:
  *   post:
  *     summary: Refresh access token
- *     description: Exchange a valid refresh token for a new access token.
+ *     description: Exchange the refresh token cookie set at login for a new access token.
  *     tags: [Auth]
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             $ref: '#/components/schemas/RefreshRequest'
  *     responses:
  *       200:
  *         description: New access token issued
@@ -54,13 +53,24 @@ router.post('/', authRateLimiter, AuthenticationController.authenticateUser);
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/RefreshResponse'
- *       400:
- *         $ref: '#/components/responses/BadRequest'
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       429:
  *         description: Too many refresh attempts — rate limit exceeded
  */
 router.post('/refresh', authRateLimiter, RefreshController.refreshToken);
+
+/**
+ * @swagger
+ * /auth/logout:
+ *   post:
+ *     summary: Logout
+ *     description: Clear the refresh token cookie.
+ *     tags: [Auth]
+ *     responses:
+ *       204:
+ *         description: Refresh token cookie cleared
+ */
+router.post('/logout', AuthenticationController.logout);
 
 export default router;

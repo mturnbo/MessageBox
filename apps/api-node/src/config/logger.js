@@ -4,9 +4,10 @@ import path from 'path';
 const NODE_ENV = process.env.NODE_ENV || 'development';
 const level = process.env.LOG_LEVEL || (NODE_ENV === 'test' ? 'silent' : 'info');
 
-const redactPaths = [
+export const redactPaths = [
   'req.headers.authorization',
   'req.headers.cookie',
+  'res.headers["set-cookie"]',
   'password',
   'passwordHash',
   'token',

@@ -10,6 +10,15 @@ import { AuthUser, LoginResponse } from '../../models/user.model';
 const TOKEN_KEY = 'mb_token';
 const USER_KEY = 'mb_user';
 const REFRESH_TOKEN_KEY = 'mb_refresh_token';
+const isLogout = (r: { url: string }) => r.url.endsWith('/v1/auth/logout');
+
+function freshAuthService(): AuthService {
+  TestBed.resetTestingModule();
+  TestBed.configureTestingModule({
+    providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+  });
+  return TestBed.inject(AuthService);
+}
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -41,31 +50,34 @@ describe('AuthService', () => {
 
   describe('login()', () => {
     it('should set currentUser signal and write to localStorage on success', () => {
-      const mockResponse: LoginResponse = { username: 'alice', token: 'tok123', refreshToken: 'ref456' };
+      const mockResponse: LoginResponse = { username: 'alice', token: 'tok123' };
 
       service.login({ username: 'alice', password: 'pass' }).subscribe();
 
       const req = httpMock.expectOne((r) => r.url.endsWith('/auth'));
       expect(req.request.method).toBe('POST');
+      expect(req.request.withCredentials).toBe(true);
       req.flush(mockResponse);
 
-      expect(service.currentUser()).toEqual({ username: 'alice', token: 'tok123', refreshToken: 'ref456' });
+      expect(service.currentUser()).toEqual({ username: 'alice', token: 'tok123' });
       expect(service.isLoggedIn()).toBe(true);
       expect(service.token()).toBe('tok123');
       const stored: AuthUser = JSON.parse(localStorage.getItem(USER_KEY)!);
-      expect(stored).toEqual({ username: 'alice', token: 'tok123', refreshToken: 'ref456' });
+      expect(stored).toEqual({ username: 'alice', token: 'tok123' });
     });
 
-    it('should store the tokens only once, inside mb_user', () => {
+    it('should store the access token only once and never store a refresh token', () => {
       service.login({ username: 'alice', password: 'pass' }).subscribe();
-      httpMock.expectOne((r) => r.url.endsWith('/auth')).flush({ username: 'alice', token: 'tok123', refreshToken: 'ref456' });
+      // An older API still returns refreshToken in the body; it must not be stored
+      httpMock
+        .expectOne((r) => r.url.endsWith('/auth'))
+        .flush({ username: 'alice', token: 'tok123', refreshToken: 'ref456' } as LoginResponse);
 
       expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
       expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
-      const tokenCopies = Object.keys(localStorage)
-        .map((key) => localStorage.getItem(key)!)
-        .filter((value) => value.includes('ref456'));
-      expect(tokenCopies).toHaveLength(1);
+      const values = Object.keys(localStorage).map((key) => localStorage.getItem(key)!);
+      expect(values.filter((value) => value.includes('tok123'))).toHaveLength(1);
+      expect(values.filter((value) => value.includes('ref456'))).toHaveLength(0);
     });
 
     it('should propagate HTTP errors to the caller', () => {
@@ -101,10 +113,35 @@ describe('AuthService', () => {
       expect(freshService.isLoggedIn()).toBe(true);
 
       freshService.logout();
+      TestBed.inject(HttpTestingController).expectOne(isLogout).flush(null, { status: 204, statusText: 'No Content' });
 
       expect(freshService.isLoggedIn()).toBe(false);
       expect(freshService.currentUser()).toBeNull();
       expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
+      expect(localStorage.getItem(USER_KEY)).toBeNull();
+    });
+
+    it('should ask the API to clear the refresh token cookie', () => {
+      localStorage.setItem(USER_KEY, JSON.stringify({ username: 'alice', token: 'tok123' }));
+      service = freshAuthService();
+      httpMock = TestBed.inject(HttpTestingController);
+      service.logout();
+
+      const req = httpMock.expectOne(isLogout);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.withCredentials).toBe(true);
+      req.flush(null, { status: 204, statusText: 'No Content' });
+    });
+
+    it('should still clear local state when the logout request fails', () => {
+      localStorage.setItem(USER_KEY, JSON.stringify({ username: 'alice', token: 'tok123' }));
+      service = freshAuthService();
+      httpMock = TestBed.inject(HttpTestingController);
+
+      service.logout();
+      httpMock.expectOne(isLogout).flush('Server Error', { status: 500, statusText: 'Server Error' });
+
+      expect(service.isLoggedIn()).toBe(false);
       expect(localStorage.getItem(USER_KEY)).toBeNull();
     });
 
@@ -113,10 +150,21 @@ describe('AuthService', () => {
       service.logout();
       expect(navigateSpy).toHaveBeenCalledWith(['/']);
     });
+
+    it('should send a single logout request when called again after logging out', () => {
+      localStorage.setItem(USER_KEY, JSON.stringify({ username: 'alice', token: 'tok123' }));
+      service = freshAuthService();
+      httpMock = TestBed.inject(HttpTestingController);
+
+      service.logout();
+      service.logout();
+
+      httpMock.expectOne(isLogout).flush(null, { status: 204, statusText: 'No Content' });
+    });
   });
 
   describe('legacy token keys', () => {
-    it('should remove the old duplicate token keys on startup and keep the session', () => {
+    it('should remove old token keys and the stored refresh token on startup and keep the session', () => {
       localStorage.setItem(TOKEN_KEY, 'tok123');
       localStorage.setItem(REFRESH_TOKEN_KEY, 'ref456');
       localStorage.setItem(USER_KEY, JSON.stringify({ username: 'alice', token: 'tok123', refreshToken: 'ref456' }));
@@ -130,7 +178,8 @@ describe('AuthService', () => {
       expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
       expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
       expect(freshService.isLoggedIn()).toBe(true);
-      expect(freshService.currentUser()?.refreshToken).toBe('ref456');
+      expect(freshService.currentUser()).toEqual({ username: 'alice', token: 'tok123' });
+      expect(localStorage.getItem(USER_KEY)).not.toContain('ref456');
     });
   });
 
@@ -162,7 +211,7 @@ describe('AuthService', () => {
 
   describe('refreshAccessToken()', () => {
     it('should call /v1/auth/refresh and update stored token on success', () => {
-      localStorage.setItem(USER_KEY, JSON.stringify({ username: 'alice', token: 'old-tok', refreshToken: 'ref456' }));
+      localStorage.setItem(USER_KEY, JSON.stringify({ username: 'alice', token: 'old-tok' }));
 
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
@@ -175,18 +224,19 @@ describe('AuthService', () => {
 
       const req = freshMock.expectOne((r) => r.url.endsWith('/v1/auth/refresh'));
       expect(req.request.method).toBe('POST');
-      expect(req.request.body).toEqual({ refreshToken: 'ref456' });
+      expect(req.request.body).toEqual({});
+      expect(req.request.withCredentials).toBe(true);
       req.flush({ token: 'new-tok' });
 
       expect(freshService.token()).toBe('new-tok');
-      expect(JSON.parse(localStorage.getItem(USER_KEY)!)).toEqual({ username: 'alice', token: 'new-tok', refreshToken: 'ref456' });
+      expect(JSON.parse(localStorage.getItem(USER_KEY)!)).toEqual({ username: 'alice', token: 'new-tok' });
       expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
 
       freshMock.verify();
     });
 
     it('should share one in-flight refresh between concurrent callers', () => {
-      localStorage.setItem(USER_KEY, JSON.stringify({ username: 'alice', token: 'old-tok', refreshToken: 'ref456' }));
+      localStorage.setItem(USER_KEY, JSON.stringify({ username: 'alice', token: 'old-tok' }));
 
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
@@ -207,7 +257,7 @@ describe('AuthService', () => {
     });
 
     it('should start a new refresh once the previous one has finished', () => {
-      localStorage.setItem(USER_KEY, JSON.stringify({ username: 'alice', token: 'old-tok', refreshToken: 'ref456' }));
+      localStorage.setItem(USER_KEY, JSON.stringify({ username: 'alice', token: 'old-tok' }));
 
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
@@ -227,7 +277,7 @@ describe('AuthService', () => {
     });
 
     it('should share a failed refresh and allow a retry afterwards', () => {
-      localStorage.setItem(USER_KEY, JSON.stringify({ username: 'alice', token: 'old-tok', refreshToken: 'ref456' }));
+      localStorage.setItem(USER_KEY, JSON.stringify({ username: 'alice', token: 'old-tok' }));
 
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
@@ -250,7 +300,7 @@ describe('AuthService', () => {
       freshMock.verify();
     });
 
-    it('should return an error observable when no refresh token is stored', () => {
+    it('should return an error observable without a request when not logged in', () => {
       let errorCaught = false;
       service.refreshAccessToken().subscribe({ error: () => (errorCaught = true) });
       expect(errorCaught).toBe(true);

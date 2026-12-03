@@ -14,7 +14,6 @@
  * @typedef {Object} AuthUser
  * @property {string} username
  * @property {string} token
- * @property {string|null} refreshToken
  * @property {number|null} userId
  */
 
@@ -29,5 +28,4 @@
  * @typedef {Object} LoginResponse
  * @property {string} username
  * @property {string} token
- * @property {string} [refreshToken]
  */
