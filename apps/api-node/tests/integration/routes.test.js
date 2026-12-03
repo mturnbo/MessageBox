@@ -1,0 +1,334 @@
+// End-to-end tests of the real app (routes, auth, ownership checks, controllers, error envelope) through supertest.
+// Sequelize model methods are stubbed, and sequelize.query throws so an unstubbed call fails instead of reaching MySQL.
+import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import request from 'supertest';
+import sinon from 'sinon';
+import { createApp } from '../../src/services/express.service.js';
+import sequelize from '#config/database.js';
+import User from '#models/user.model.js';
+import Message from '#models/message.model.js';
+import Thread from '#models/thread.model.js';
+import ThreadMessage from '#models/thread-messages.model.js';
+import { signAccessToken, signRefreshToken } from '#utils/token.js';
+
+const existing = { isNewRecord: false };
+
+const buildUser = (id, username, firstName, lastName) => User.build({
+  id,
+  username,
+  email: `${username}@example.com`,
+  firstName,
+  lastName,
+  passwordHash: `hash-${username}`,
+}, existing);
+
+const alice = buildUser(1, 'alice', 'Alice', 'Smith');
+const bob = buildUser(2, 'bob', 'Bob', 'Jones');
+const carol = buildUser(3, 'carol', 'Carol', 'White');
+const users = new Map([alice, bob, carol].map((user) => [user.id, user]));
+
+const PARENT_ID = 10;
+
+const authHeader = (user) => ({ Authorization: `Bearer ${signAccessToken(user)}` });
+
+describe('API routes end to end', () => {
+  let app;
+  let sandbox;
+  let parent;
+
+  beforeEach(() => {
+    sandbox = sinon.createSandbox();
+    app = createApp();
+    parent = Message.build({
+      id: PARENT_ID,
+      senderId: alice.id,
+      recipientId: bob.id,
+      subject: 'Hello',
+      body: 'Private',
+      sentAt: new Date('2026-01-01T00:00:00Z'),
+    }, existing);
+
+    sandbox.stub(sequelize, 'query').rejects(new Error('Unexpected database query in test'));
+    sandbox.stub(User, 'findByPk').callsFake(async (id) => users.get(Number(id)) ?? null);
+    sandbox.stub(Message, 'findByPk').callsFake(async (id) => (Number(id) === PARENT_ID ? parent : null));
+    sandbox.stub(Thread, 'findOne').resolves(null);
+    sandbox.stub(Thread, 'findByPk').resolves(null);
+    sandbox.stub(ThreadMessage, 'findOne').resolves(null);
+  });
+
+  afterEach(() => {
+    sandbox.restore();
+  });
+
+  describe('authentication', () => {
+    it('rejects a request without a token with the error envelope', async () => {
+      const res = await request(app).get(`/v1/messages/${PARENT_ID}`);
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: { message: 'Access token required', requestId: res.headers['x-request-id'] },
+      });
+    });
+
+    it('rejects a refresh token used as an access token', async () => {
+      const res = await request(app)
+        .get(`/v1/messages/${PARENT_ID}`)
+        .set('Authorization', `Bearer ${signRefreshToken(alice)}`);
+
+      expect(res.status).toBe(401);
+    });
+
+    it('rejects a token issued before the password changed', async () => {
+      const token = signAccessToken(alice);
+      const aliceAfterPasswordChange = buildUser(1, 'alice', 'Alice', 'Smith');
+      aliceAfterPasswordChange.passwordHash = 'hash-after-password-change';
+      User.findByPk.resolves(aliceAfterPasswordChange);
+
+      const res = await request(app).get(`/v1/messages/${PARENT_ID}`).set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(401);
+      expect(res.body.error.message).toBe('Authenticated user not found');
+    });
+  });
+
+  describe('GET /v1/messages/:id', () => {
+    it('returns the message to its sender', async () => {
+      const res = await request(app).get(`/v1/messages/${PARENT_ID}`).set(authHeader(alice));
+
+      expect(res.status).toBe(200);
+      expect(res.body.body).toBe('Private');
+    });
+
+    it('forbids a user who is not a party to the message', async () => {
+      const res = await request(app).get(`/v1/messages/${PARENT_ID}`).set(authHeader(carol));
+
+      expect(res.status).toBe(403);
+      expect(res.body.error.message).toBe('Forbidden');
+      expect(res.text).not.toContain('Private');
+    });
+  });
+
+  describe('GET /v1/messages/:id/thread', () => {
+    it('returns the single message to its recipient when there is no thread', async () => {
+      const res = await request(app).get(`/v1/messages/${PARENT_ID}/thread`).set(authHeader(bob));
+
+      expect(res.status).toBe(200);
+      expect(res.body.thread).toBeNull();
+      expect(res.body.messages).toHaveLength(1);
+      expect(res.body.messages[0]).toMatchObject({ id: PARENT_ID, replyTo: null });
+    });
+
+    it('forbids a user who is not a party to the message', async () => {
+      const res = await request(app).get(`/v1/messages/${PARENT_ID}/thread`).set(authHeader(carol));
+
+      expect(res.status).toBe(403);
+      expect(res.text).not.toContain('Private');
+    });
+  });
+
+  describe('POST /v1/messages/reply (DEV-119)', () => {
+    beforeEach(() => {
+      sandbox.stub(sequelize, 'transaction').callsFake(async (work) => work({}));
+      sandbox.stub(Thread, 'create').resolves(Thread.build({ id: 5, originMsg: PARENT_ID }, existing));
+      sandbox.stub(Message, 'create').callsFake(async (fields) => Message.build({
+        id: 11,
+        ...fields,
+        sentAt: new Date('2026-01-02T00:00:00Z'),
+      }, existing));
+      sandbox.stub(ThreadMessage, 'create').resolves({});
+    });
+
+    const reply = (sender, recipientId) => ({
+      replyToId: PARENT_ID,
+      senderId: sender.id,
+      recipientId,
+      body: 'reply',
+    });
+
+    it('lets the recipient reply and links the reply into a new thread', async () => {
+      const res = await request(app).post('/v1/messages/reply').set(authHeader(bob)).send(reply(bob, alice.id));
+
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ id: 11, senderId: bob.id, threadId: 5, replyTo: PARENT_ID });
+      sinon.assert.calledOnceWithMatch(ThreadMessage.create, { threadId: 5, msgId: 11, replyTo: PARENT_ID });
+    });
+
+    it('returns 404 and writes nothing when a non-party replies to the message', async () => {
+      const res = await request(app).post('/v1/messages/reply').set(authHeader(carol)).send(reply(carol, alice.id));
+
+      expect(res.status).toBe(404);
+      expect(res.body.error).toMatchObject({ message: 'Message not found', requestId: res.headers['x-request-id'] });
+      sinon.assert.notCalled(Thread.create);
+      sinon.assert.notCalled(Message.create);
+      sinon.assert.notCalled(ThreadMessage.create);
+    });
+
+    it('returns the same 404 for a message that does not exist', async () => {
+      const res = await request(app)
+        .post('/v1/messages/reply')
+        .set(authHeader(carol))
+        .send({ ...reply(carol, alice.id), replyToId: 999 });
+
+      expect(res.status).toBe(404);
+      expect(res.body.error.message).toBe('Message not found');
+    });
+
+    it('forbids replying as another user', async () => {
+      const res = await request(app).post('/v1/messages/reply').set(authHeader(carol)).send(reply(bob, alice.id));
+
+      expect(res.status).toBe(403);
+      sinon.assert.notCalled(Message.create);
+    });
+
+    it('does not let a non-party read the thread through their own reply', async () => {
+      await request(app).post('/v1/messages/reply').set(authHeader(carol)).send(reply(carol, carol.id));
+
+      const res = await request(app).get(`/v1/messages/${PARENT_ID}/thread`).set(authHeader(carol));
+
+      expect(res.status).toBe(403);
+      expect(res.text).not.toContain('Private');
+    });
+  });
+
+  describe('message lists', () => {
+    beforeEach(() => {
+      sandbox.stub(Message, 'findAndCountAll').resolves({ count: 1, rows: [parent] });
+      sandbox.stub(User, 'findAll').resolves([alice, bob]);
+    });
+
+    it('returns the inbox with sender and recipient names to its owner', async () => {
+      const res = await request(app).get(`/v1/messages/inbox?recipientId=${bob.id}`).set(authHeader(bob));
+
+      expect(res.status).toBe(200);
+      expect(res.body.total).toBe(1);
+      expect(res.body.messages[0]).toMatchObject({ senderName: 'Alice Smith', recipientName: 'Bob Jones' });
+    });
+
+    it("forbids reading another user's inbox", async () => {
+      const res = await request(app).get(`/v1/messages/inbox?recipientId=${bob.id}`).set(authHeader(alice));
+
+      expect(res.status).toBe(403);
+      sinon.assert.notCalled(Message.findAndCountAll);
+    });
+
+    it("forbids reading another user's sent messages", async () => {
+      const res = await request(app).get(`/v1/messages/sent?senderId=${alice.id}`).set(authHeader(carol));
+
+      expect(res.status).toBe(403);
+      sinon.assert.notCalled(Message.findAndCountAll);
+    });
+  });
+
+  describe('message writes', () => {
+    it('forbids posting as another user', async () => {
+      const create = sandbox.stub(Message, 'create');
+
+      const res = await request(app)
+        .post('/v1/messages/post')
+        .set(authHeader(carol))
+        .send({ senderId: alice.id, recipientId: bob.id, body: 'spoofed' });
+
+      expect(res.status).toBe(403);
+      sinon.assert.notCalled(create);
+    });
+
+    it('lets only the recipient mark a message read', async () => {
+      const save = sandbox.stub(parent, 'save').resolves(parent);
+
+      const asSender = await request(app).post('/v1/messages/read').set(authHeader(alice)).send({ id: PARENT_ID });
+      const asRecipient = await request(app).post('/v1/messages/read').set(authHeader(bob)).send({ id: PARENT_ID });
+
+      expect(asSender.status).toBe(403);
+      expect(asRecipient.status).toBe(200);
+      sinon.assert.calledOnce(save);
+    });
+
+    it('forbids deleting on behalf of another user', async () => {
+      const save = sandbox.stub(parent, 'save').resolves(parent);
+
+      const res = await request(app)
+        .post('/v1/messages/delete')
+        .set(authHeader(carol))
+        .send({ id: PARENT_ID, deletedBy: bob.id });
+
+      expect(res.status).toBe(403);
+      sinon.assert.notCalled(save);
+    });
+  });
+
+  describe('users', () => {
+    it('returns only a summary when looking up another user', async () => {
+      sandbox.stub(User, 'findOne').resolves(bob);
+
+      const res = await request(app).get(`/v1/users/${bob.id}`).set(authHeader(alice));
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ id: bob.id, username: 'bob', firstName: 'Bob', lastName: 'Jones' });
+    });
+
+    it('never returns a password hash for your own record', async () => {
+      sandbox.stub(User, 'findOne').resolves(alice);
+
+      const res = await request(app).get(`/v1/users/${alice.id}`).set(authHeader(alice));
+
+      expect(res.status).toBe(200);
+      expect(res.body.email).toBe('alice@example.com');
+      expect(res.text).not.toContain('hash-alice');
+    });
+
+    it("forbids updating another user's account", async () => {
+      const res = await request(app)
+        .post('/v1/users/update')
+        .set(authHeader(alice))
+        .send({ id: bob.id, userUpdate: { firstName: 'Hijacked' } });
+
+      expect(res.status).toBe(403);
+      expect(bob.firstName).toBe('Bob');
+    });
+
+    it("forbids deleting another user's account", async () => {
+      const destroy = sandbox.stub(bob, 'destroy');
+
+      const res = await request(app).delete(`/v1/users/delete/${bob.id}`).set(authHeader(alice));
+
+      expect(res.status).toBe(403);
+      sinon.assert.notCalled(destroy);
+    });
+  });
+
+  describe('health, index and unknown routes', () => {
+    it('reports UP when the database answers', async () => {
+      sandbox.stub(sequelize, 'authenticate').resolves();
+
+      const res = await request(app).get('/v1/health');
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ status: 'UP', database: 'Connected' });
+    });
+
+    it('reports DOWN without connection details when the database is unreachable', async () => {
+      sandbox.stub(sequelize, 'authenticate').rejects(new Error('connect ECONNREFUSED 10.0.0.5:3306'));
+
+      const res = await request(app).get('/v1/health');
+
+      expect(res.status).toBe(503);
+      expect(res.body).toEqual({ status: 'DOWN', database: 'Disconnected' });
+    });
+
+    it('serves the index page', async () => {
+      const res = await request(app).get('/');
+
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toMatch(/text\/html/);
+    });
+
+    it('returns the error envelope for an unknown route', async () => {
+      const res = await request(app).get('/v1/nope');
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: { message: "Route doesn't exist!", requestId: res.headers['x-request-id'] },
+      });
+    });
+  });
+});
