@@ -87,9 +87,68 @@ describe('MessageController', () => {
         subject: 'Hello',
         body: 'Test body',
         senderAddress: '10.0.0.1',
-        clientMessageId: 'message-key-5'
+        clientMessageId: '1:message-key-5'
       });
       expect(res.status).toHaveBeenCalledWith(201);
+    });
+
+    it('should scope an explicit key to the sender so users cannot collide', async () => {
+      const messageCreate = sandbox.stub(Message, 'create').resolves({ toJSON: () => ({ id: 1 }) });
+
+      for (const senderId of [1, 2]) {
+        req.body = { senderId, recipientId: 3, body: 'Hi', clientMessageId: 'same-key' };
+        await MessageController.createMessage(req, res);
+      }
+
+      expect(messageCreate.firstCall.args[0].clientMessageId).toBe('1:same-key');
+      expect(messageCreate.secondCall.args[0].clientMessageId).toBe('2:same-key');
+    });
+
+    it('should look up a duplicate by the scoped key', async () => {
+      req.body = { senderId: 1, recipientId: 2, body: 'Hi', clientMessageId: 'dup-key' };
+      const duplicateError = new Error('duplicate');
+      duplicateError.name = 'SequelizeUniqueConstraintError';
+      sandbox.stub(Message, 'create').rejects(duplicateError);
+      const findOne = sandbox.stub(Message, 'findOne').resolves(null);
+
+      await MessageController.createMessage(req, res);
+
+      sandbox.assert.calledOnceWithExactly(findOne, { where: { clientMessageId: '1:dup-key' } });
+    });
+
+    it('should leave an auto-generated key unscoped', async () => {
+      req.body = { senderId: 1, recipientId: 2, body: 'Hi' };
+      const messageCreate = sandbox.stub(Message, 'create').resolves({ toJSON: () => ({ id: 1 }) });
+
+      await MessageController.createMessage(req, res);
+
+      expect(messageCreate.firstCall.args[0].clientMessageId).toMatch(/^auto:[0-9a-f]{64}:\d+$/);
+    });
+
+    it('should accept a key of exactly 200 characters', async () => {
+      req.body = { senderId: 1, recipientId: 2, body: 'Hi', clientMessageId: 'k'.repeat(200) };
+      const messageCreate = sandbox.stub(Message, 'create').resolves({ toJSON: () => ({ id: 1 }) });
+
+      await MessageController.createMessage(req, res);
+
+      expect(messageCreate.firstCall.args[0].clientMessageId).toBe(`1:${'k'.repeat(200)}`);
+      expect(res.status).toHaveBeenCalledWith(201);
+    });
+
+    it.each([
+      ['a body key over 200 characters', { clientMessageId: 'k'.repeat(201) }, undefined],
+      ['a header key over 200 characters', {}, 'k'.repeat(201)],
+      ['a non-string body key', { clientMessageId: 12345 }, undefined],
+    ])('should reject %s with 400 without creating a message', async (_, extra, header) => {
+      req.body = { senderId: 1, recipientId: 2, body: 'Hi', ...extra };
+      req.get = jest.fn().mockReturnValue(header);
+      const messageCreate = sandbox.stub(Message, 'create');
+
+      await expect(MessageController.createMessage(req, res)).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'clientMessageId must be a string of at most 200 characters',
+      });
+      expect(messageCreate.called).toBe(false);
     });
 
     it('should handle errors when creating message fails', async () => {
@@ -206,6 +265,14 @@ describe('MessageController', () => {
   describe('replyToMessage', () => {
     beforeEach(() => {
       req.user = { id: 2 };
+    });
+
+    it('should reject a key over 200 characters with 400 before the transaction', async () => {
+      req.body = { replyToId: 10, senderId: 2, recipientId: 1, body: 'reply', clientMessageId: 'k'.repeat(201) };
+      const transaction = sandbox.stub(sequelize, 'transaction');
+
+      await expect(MessageController.replyToMessage(req, res)).rejects.toMatchObject({ statusCode: 400 });
+      expect(transaction.called).toBe(false);
     });
 
     it('should create a reply and a new thread for a top-level message', async () => {
@@ -355,7 +422,7 @@ describe('MessageController', () => {
           subject: 'Re: hello',
           body: 'reply body',
           senderAddress: undefined,
-          clientMessageId: 'reply-key-7'
+          clientMessageId: '2:reply-key-7'
         },
         { transaction: {} }
       );

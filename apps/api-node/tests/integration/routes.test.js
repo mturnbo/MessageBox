@@ -256,6 +256,44 @@ describe('API routes end to end', () => {
     });
   });
 
+  describe('idempotency keys (DEV-125)', () => {
+    const post = (sender, key) => request(app)
+      .post('/v1/messages/post')
+      .set(authHeader(sender))
+      .set('Idempotency-Key', key)
+      .send({ senderId: sender.id, recipientId: carol.id, body: 'Hi' });
+
+    it('stores each sender\'s key separately and returns the key the client sent', async () => {
+      const create = sandbox.stub(Message, 'create')
+        .callsFake(async (fields) => Message.build({ id: 50, ...fields }, existing));
+
+      const fromAlice = await post(alice, 'shared-key');
+      const fromBob = await post(bob, 'shared-key');
+
+      expect(fromAlice.status).toBe(201);
+      expect(fromBob.status).toBe(201);
+      expect(create.firstCall.args[0].clientMessageId).toBe('1:shared-key');
+      expect(create.secondCall.args[0].clientMessageId).toBe('2:shared-key');
+      expect(fromAlice.body.clientMessageId).toBe('shared-key');
+      expect(fromBob.body.clientMessageId).toBe('shared-key');
+    });
+
+    it('rejects a key over 200 characters with 400 instead of a database error', async () => {
+      const create = sandbox.stub(Message, 'create');
+
+      const res = await post(alice, 'k'.repeat(201));
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({
+        error: {
+          message: 'clientMessageId must be a string of at most 200 characters',
+          requestId: res.headers['x-request-id'],
+        },
+      });
+      sinon.assert.notCalled(create);
+    });
+  });
+
   describe('users', () => {
     it('returns only a summary when looking up another user', async () => {
       sandbox.stub(User, 'findOne').resolves(bob);
