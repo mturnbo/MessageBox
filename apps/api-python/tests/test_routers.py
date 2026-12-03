@@ -1874,6 +1874,43 @@ def test_read_message_by_recipient(client, session, two_users):
     assert msg.reader_address == "1.2.3.4"
 
 
+def test_read_message_again_keeps_first_read(client, session, two_users):
+    alice, bob = two_users
+    msg = make_message(session, alice.id, bob.id)
+    client.post("/v1/messages/read", headers=auth_headers("bob"), json={"id": msg.id, "reader_address": "1.2.3.4"})
+    session.refresh(msg)
+    first_read_at = msg.read_at
+
+    resp = client.post(
+        "/v1/messages/read",
+        headers=auth_headers("bob"),
+        json={"id": msg.id, "reader_address": "5.6.7.8"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "Message read successfully"
+    session.refresh(msg)
+    assert msg.read_at == first_read_at
+    assert msg.reader_address == "1.2.3.4"
+
+
+def test_read_message_again_does_not_commit(client, session, two_users, monkeypatch):
+    alice, bob = two_users
+    msg = make_message(session, alice.id, bob.id)
+    client.post("/v1/messages/read", headers=auth_headers("bob"), json={"id": msg.id, "reader_address": "1.2.3.4"})
+    commits = []
+    monkeypatch.setattr(session, "commit", lambda: commits.append(True))
+
+    resp = client.post(
+        "/v1/messages/read",
+        headers=auth_headers("bob"),
+        json={"id": msg.id, "reader_address": "5.6.7.8"},
+    )
+
+    assert resp.status_code == 200
+    assert commits == []
+
+
 def test_read_message_forbidden_for_sender(client, session, two_users):
     alice, bob = two_users
     msg = make_message(session, alice.id, bob.id)
