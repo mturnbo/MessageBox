@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from app.config import validate_env
+from app.config import ORIGIN, PORT, validate_env
 
 validate_env()
 
@@ -29,9 +29,8 @@ origins = [
     "http://localhost",
 ]
 
-origin_port = os.getenv("ORIGIN", "")
-if origin_port:
-    origins.append(f"http://localhost:{origin_port}")
+if ORIGIN:
+    origins.append(f"http://localhost:{ORIGIN}")
 
 
 def api_docs_urls(env: str) -> dict:
@@ -105,8 +104,7 @@ app.include_router(v1_router)
 def main():
     import uvicorn
 
-    port = int(os.getenv("PORT", "8000"))
-    uvicorn.run("app.main:app", host="127.0.0.1", port=port, access_log=False)
+    uvicorn.run("app.main:app", host="127.0.0.1", port=PORT, access_log=False)
 
 
 if __name__ == "__main__":

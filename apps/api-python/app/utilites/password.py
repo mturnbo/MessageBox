@@ -1,5 +1,4 @@
 import hashlib
-import os
 from datetime import UTC, datetime, timedelta
 
 import bcrypt
@@ -8,7 +7,7 @@ from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlmodel import Session
 
-from app.config import JWT_AUDIENCE, JWT_ISSUER, JWT_SECRET
+from app.config import JWT_AUDIENCE, JWT_EXPIRATION_TIME, JWT_ISSUER, JWT_REFRESH_EXPIRATION_TIME, JWT_SECRET
 from app.database import get_session
 from app.models.dbmodels import User
 
@@ -37,16 +36,14 @@ def compare_password(password, hashed_password):
 
 def create_access_token(data: dict):
     to_encode = data.copy()
-    exp_seconds = int(os.getenv("JWT_EXPIRATION_TIME", "86400"))
-    expire = datetime.now(UTC) + timedelta(seconds=exp_seconds)
+    expire = datetime.now(UTC) + timedelta(seconds=JWT_EXPIRATION_TIME)
     to_encode.update({"exp": expire, "iss": JWT_ISSUER, "aud": JWT_AUDIENCE})
     return jwt.encode(to_encode, JWT_SECRET, algorithm=ALGORITHM)
 
 
 def create_refresh_token(data: dict):
     to_encode = data.copy()
-    exp_seconds = int(os.getenv("JWT_REFRESH_EXPIRATION_TIME", "604800"))
-    expire = datetime.now(UTC) + timedelta(seconds=exp_seconds)
+    expire = datetime.now(UTC) + timedelta(seconds=JWT_REFRESH_EXPIRATION_TIME)
     to_encode.update({"exp": expire, "type": "refresh", "iss": JWT_ISSUER, "aud": JWT_AUDIENCE})
     return jwt.encode(to_encode, JWT_SECRET, algorithm=ALGORITHM)
 

@@ -5,6 +5,7 @@ from sqlalchemy import event, insert
 from sqlmodel import Session, SQLModel, create_engine, select
 from sqlmodel.pool import StaticPool
 
+from app.config import AUTH_RATE_LIMIT_MAX
 from app.database import get_session
 from app.limiter import limiter
 from app.main import app
@@ -265,7 +266,7 @@ def test_auth_with_email(client, session):
 
 
 def test_auth_rate_limit_blocks_after_max_attempts(client, session):
-    limit = int(__import__("os").getenv("AUTH_RATE_LIMIT_MAX", "10"))
+    limit = AUTH_RATE_LIMIT_MAX
     for i in range(limit):
         resp = client.post("/v1/auth", json={"username": "nobody", "password": "wrong"})
         assert resp.status_code != 429, f"request {i + 1} blocked too early"
@@ -854,7 +855,7 @@ def test_register_multibyte_password_over_72_bytes_rejected(client, session):
 def test_register_rate_limit_uses_auth_limit(client, session):
     make_user(session)
     headers = auth_headers()
-    limit = int(__import__("os").getenv("AUTH_RATE_LIMIT_MAX", "10"))
+    limit = AUTH_RATE_LIMIT_MAX
     for i in range(limit):
         resp = client.post("/v1/users/register", headers=headers, json=register_payload())
         assert resp.status_code != 429, f"request {i + 1} blocked too early"
