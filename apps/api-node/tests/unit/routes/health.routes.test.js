@@ -17,18 +17,14 @@ describe('GET /v1/health', () => {
     sinon.restore();
   });
 
-  it('returns 200 with pool stats when the database is reachable', async () => {
+  it('returns 200 without pool stats when the database is reachable', async () => {
     sinon.stub(sequelize, 'authenticate').resolves();
     sinon.stub(sequelize.connectionManager, 'pool').value({ size: 2, available: 1, waiting: 0 });
 
     const res = await request(buildApp()).get('/v1/health');
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({
-      status: 'UP',
-      database: 'Connected',
-      pool: { size: 2, available: 1, waiting: 0 },
-    });
+    expect(res.body).toEqual({ status: 'UP', database: 'Connected' });
   });
 
   it('returns 503 without the database error message when the database is unreachable', async () => {

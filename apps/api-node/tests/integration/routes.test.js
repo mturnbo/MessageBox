@@ -341,7 +341,7 @@ describe('API routes end to end', () => {
       const res = await request(app).get('/v1/health');
 
       expect(res.status).toBe(200);
-      expect(res.body).toMatchObject({ status: 'UP', database: 'Connected' });
+      expect(res.body).toEqual({ status: 'UP', database: 'Connected' });
     });
 
     it('reports DOWN without connection details when the database is unreachable', async () => {

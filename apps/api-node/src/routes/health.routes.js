@@ -9,7 +9,7 @@ const router = Router();
  * /health:
  *   get:
  *     summary: Health check
- *     description: Pings the database and returns connection pool stats.
+ *     description: Pings the database and reports whether it is reachable.
  *     tags: [Health]
  *     responses:
  *       200:
@@ -25,15 +25,6 @@ const router = Router();
  *                 database:
  *                   type: string
  *                   example: Connected
- *                 pool:
- *                   type: object
- *                   properties:
- *                     size:
- *                       type: integer
- *                     available:
- *                       type: integer
- *                     waiting:
- *                       type: integer
  *       503:
  *         description: Service is down
  *         content:
@@ -50,20 +41,12 @@ const router = Router();
  */
 router.get('/', async (req, res, next) => {
   try {
-    // Ping the database
     await sequelize.authenticate();
 
-    // Optional: Check pool status
-    const pool = sequelize.connectionManager.pool;
-
+    // The endpoint is unauthenticated, so pool internals are not exposed
     res.status(200).json({
       status: 'UP',
       database: 'Connected',
-      pool: {
-        size: pool.size,
-        available: pool.available,
-        waiting: pool.waiting,
-      }
     });
   } catch (error) {
     // The endpoint is unauthenticated, so connection details (host, port, user) stay in the log
