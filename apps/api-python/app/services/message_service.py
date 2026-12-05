@@ -116,7 +116,21 @@ def get_inbox(session: Session, recipient_id: int, limit: int = DEFAULT_LIMIT, p
             Message.recipient_id == recipient_id, Message.deleted_by_recipient.is_(None)
         )
     ).one()
-    return {"messages": _with_user_names(session, messages), "total": total, "page": page, "limit": limit}
+    # Counts the whole inbox, not just this page, so clients can show an accurate badge
+    unread_total = session.exec(
+        select(func.count(Message.id)).where(
+            Message.recipient_id == recipient_id,
+            Message.deleted_by_recipient.is_(None),
+            Message.read_at.is_(None),
+        )
+    ).one()
+    return {
+        "messages": _with_user_names(session, messages),
+        "total": total,
+        "unread_total": unread_total,
+        "page": page,
+        "limit": limit,
+    }
 
 
 def get_message_by_id(session: Session, message_id: int) -> Message | None:

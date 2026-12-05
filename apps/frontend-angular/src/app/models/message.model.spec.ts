@@ -30,15 +30,17 @@ describe('Message models', () => {
   });
 
   describe('InboxPage', () => {
-    it('should have messages, total, page, and limit fields', () => {
+    it('should have messages, total, unreadTotal, page, and limit fields', () => {
       const page: InboxPage = {
         messages: [],
         total: 0,
+        unreadTotal: 0,
         page: 1,
         limit: 10,
       };
       expect(page.messages).toEqual([]);
       expect(page.total).toBe(0);
+      expect(page.unreadTotal).toBe(0);
       expect(page.page).toBe(1);
       expect(page.limit).toBe(10);
     });
@@ -51,24 +53,29 @@ describe('Message models', () => {
         sentAt: '2024-03-01T09:00:00Z',
         subject: 'Hello',
       };
-      const page: InboxPage = { messages: [msg], total: 1, page: 1, limit: 10 };
+      const page: InboxPage = { messages: [msg], total: 1, unreadTotal: 1, page: 1, limit: 10 };
       expect(page.messages.length).toBe(1);
       expect(page.messages[0].subject).toBe('Hello');
     });
   });
 
   describe('SentPage', () => {
-    it('should be assignable to InboxPage (same shape)', () => {
+    it('should have the list fields without unreadTotal', () => {
       const sentPage: SentPage = {
         messages: [],
         total: 24,
         page: 2,
         limit: 10,
       };
-      // SentPage is a type alias of InboxPage — assert the fields exist
-      const asInboxPage: InboxPage = sentPage;
-      expect(asInboxPage.total).toBe(24);
-      expect(asInboxPage.page).toBe(2);
+      expect(sentPage.total).toBe(24);
+      expect(sentPage.page).toBe(2);
+      expect('unreadTotal' in sentPage).toBe(false);
+    });
+
+    it('should accept an InboxPage, since InboxPage extends it', () => {
+      const inboxPage: InboxPage = { messages: [], total: 3, unreadTotal: 1, page: 1, limit: 10 };
+      const asSentPage: SentPage = inboxPage;
+      expect(asSentPage.total).toBe(3);
     });
   });
 });

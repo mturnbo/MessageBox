@@ -7,6 +7,7 @@ from app.models.dbmodels import (
     MAX_CLIENT_MESSAGE_ID_LENGTH,
     CreateMessageRequest,
     DeleteMessageRequest,
+    InboxResponse,
     MessageListResponse,
     MessageOut,
     MessagePostResponse,
@@ -24,7 +25,7 @@ MAX_LIMIT = 100
 DEFAULT_LIMIT = 10
 
 
-@router.get("/inbox", response_model=MessageListResponse)
+@router.get("/inbox", response_model=InboxResponse)
 @limiter.limit(API_RATE_LIMIT)
 def get_inbox(
     request: Request,

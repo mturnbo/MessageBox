@@ -171,17 +171,14 @@ const MessageController = {
       return sendError(res, 400, 'recipientId query param is required');
     }
 
+    const where = { recipientId, deletedByRecipient: { [Op.is]: null } };
     try {
-      const { count, rows } = await Message.findAndCountAll({
-        where: {
-          recipientId,
-          deletedByRecipient: { [Op.is]: null },
-        },
-        order: [['sentAt', 'DESC']],
-        limit,
-        offset,
-      });
-      return res.status(200).json({ messages: await withUserNames(rows), total: count, page, limit });
+      // unreadTotal covers the whole inbox, not just this page, so clients can show an accurate badge
+      const [{ count, rows }, unreadTotal] = await Promise.all([
+        Message.findAndCountAll({ where, order: [['sentAt', 'DESC']], limit, offset }),
+        Message.count({ where: { ...where, readAt: { [Op.is]: null } } }),
+      ]);
+      return res.status(200).json({ messages: await withUserNames(rows), total: count, unreadTotal, page, limit });
     } catch (error) {
       return sendError(res, 500, 'Internal Server Error');
     }

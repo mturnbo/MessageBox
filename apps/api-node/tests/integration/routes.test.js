@@ -197,6 +197,7 @@ describe('API routes end to end', () => {
   describe('message lists', () => {
     beforeEach(() => {
       sandbox.stub(Message, 'findAndCountAll').resolves({ count: 1, rows: [parent] });
+      sandbox.stub(Message, 'count').resolves(1);
       sandbox.stub(User, 'findAll').resolves([alice, bob]);
     });
 
@@ -205,6 +206,7 @@ describe('API routes end to end', () => {
 
       expect(res.status).toBe(200);
       expect(res.body.total).toBe(1);
+      expect(res.body.unreadTotal).toBe(1);
       expect(res.body.messages[0]).toMatchObject({ senderName: 'Alice Smith', recipientName: 'Bob Jones' });
     });
 

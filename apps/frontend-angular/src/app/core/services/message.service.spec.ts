@@ -16,6 +16,7 @@ const mockMessage: Message = {
 const mockInboxPage: InboxPage = {
   messages: [mockMessage],
   total: 1,
+  unreadTotal: 1,
   page: 1,
   limit: 10,
 };

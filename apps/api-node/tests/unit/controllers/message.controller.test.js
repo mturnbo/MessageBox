@@ -1,5 +1,6 @@
 import { beforeEach, jest } from "@jest/globals";
 import sinon from 'sinon';
+import { Op } from 'sequelize';
 import MessageController from '#controllers/message.controller';
 import Message from '#models/message.model';
 import Thread from '#models/thread.model';
@@ -599,6 +600,11 @@ describe('MessageController', () => {
       { id: 2, username: 'bobjones', firstName: '', lastName: '' },
       { id: 3, username: 'carol', firstName: 'Carol', lastName: null },
     ];
+    let count;
+
+    beforeEach(() => {
+      count = sandbox.stub(Message, 'count').resolves(0);
+    });
 
     it('should add senderName and recipientName to inbox messages using one users query', async () => {
       req.query = { recipientId: '2' };
@@ -658,7 +664,32 @@ describe('MessageController', () => {
       await MessageController.getInbox(req, res);
 
       expect(findAll.called).toBe(false);
-      expect(res.json).toHaveBeenCalledWith({ messages: [], total: 0, page: 1, limit: 10 });
+      expect(res.json).toHaveBeenCalledWith({ messages: [], total: 0, unreadTotal: 0, page: 1, limit: 10 });
+    });
+
+    it('should return unreadTotal for the whole inbox, not just the current page', async () => {
+      req.query = { recipientId: '2', page: '2', limit: '1' };
+      sandbox.stub(Message, 'findAndCountAll').resolves({ count: 3, rows: [row({ id: 11, senderId: 1, recipientId: 2 })] });
+      sandbox.stub(User, 'findAll').resolves(users);
+      count.resolves(2);
+
+      await MessageController.getInbox(req, res);
+
+      const where = count.firstCall.args[0].where;
+      expect(where.recipientId).toBe(2);
+      expect(where.deletedByRecipient).toEqual({ [Op.is]: null });
+      expect(where.readAt).toEqual({ [Op.is]: null });
+      expect(res.json.mock.calls[0][0]).toMatchObject({ total: 3, unreadTotal: 2, page: 2, limit: 1 });
+    });
+
+    it('should not count unread messages for sent messages', async () => {
+      req.query = { senderId: '1' };
+      sandbox.stub(Message, 'findAndCountAll').resolves({ count: 0, rows: [] });
+
+      await MessageController.getSent(req, res);
+
+      sinon.assert.notCalled(count);
+      expect(res.json.mock.calls[0][0]).not.toHaveProperty('unreadTotal');
     });
   });
 

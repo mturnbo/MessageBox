@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import bcrypt
 import pytest
 from fastapi.testclient import TestClient
@@ -1436,6 +1438,36 @@ def test_get_inbox_messages_empty(client, session, two_users):
     body = resp.json()
     assert body["messages"] == []
     assert body["total"] == 0
+    assert body["unreadTotal"] == 0
+
+
+def test_get_inbox_unread_total_counts_the_whole_inbox(client, session, two_users):
+    alice, bob = two_users
+    for i in range(3):
+        make_message(session, alice.id, bob.id, subject=f"unread {i}")
+    read = make_message(session, alice.id, bob.id, subject="read")
+    read.read_at = datetime.now(UTC)
+    deleted = make_message(session, alice.id, bob.id, subject="deleted")
+    deleted.deleted_by_recipient = datetime.now(UTC)
+    make_message(session, bob.id, alice.id, subject="sent by bob")
+    session.add_all([read, deleted])
+    session.commit()
+
+    resp = client.get(f"/v1/messages/inbox?recipientId={bob.id}&limit=1&page=2", headers=auth_headers("bob"))
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["messages"]) == 1
+    assert body["total"] == 4
+    assert body["unreadTotal"] == 3
+
+
+def test_get_sent_has_no_unread_total(client, session, two_users):
+    alice, bob = two_users
+    make_message(session, alice.id, bob.id)
+    resp = client.get(f"/v1/messages/sent?senderId={alice.id}", headers=auth_headers())
+    assert resp.status_code == 200
+    assert "unreadTotal" not in resp.json()
 
 
 def test_get_inbox_missing_recipient_id(client, session):
