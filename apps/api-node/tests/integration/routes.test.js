@@ -351,6 +351,16 @@ describe('API routes end to end', () => {
       expect(bob.firstName).toBe('Bob');
     });
 
+    it('returns 400 instead of 500 when userUpdate is missing', async () => {
+      const res = await request(app)
+        .post('/v1/users/update')
+        .set(authHeader(alice))
+        .send({ id: alice.id });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error.message).toBe('userUpdate must be an object');
+    });
+
     it("forbids deleting another user's account", async () => {
       const destroy = sandbox.stub(bob, 'destroy');
 

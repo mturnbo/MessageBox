@@ -89,6 +89,9 @@ const UserController = {
   updateUser: async (req, res) => {
     const { id, userUpdate } = req.body;
     const updatableFields = ['username', 'password', 'email', 'firstName', 'lastName', 'deviceAddress'];
+    if (typeof userUpdate !== 'object' || userUpdate === null || Array.isArray(userUpdate)) {
+      return sendError(res, 400, 'userUpdate must be an object');
+    }
     try {
       const user = await User.findByPk(id);
       if (user) {
