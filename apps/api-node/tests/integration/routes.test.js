@@ -358,6 +358,7 @@ describe('API routes end to end', () => {
 
       expect(res.status).toBe(200);
       expect(res.headers['content-type']).toMatch(/text\/html/);
+      expect(res.text).toContain('<title>User Messaging API</title>');
     });
 
     it('returns the error envelope for an unknown route', async () => {
