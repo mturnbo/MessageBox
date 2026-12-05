@@ -93,8 +93,7 @@ export class InboxComponent implements OnInit, OnDestroy {
         }));
         this.messages.set(messages);
         this.totalRecords.set(page.total);
-        const unread = messages.filter((m) => !m.readAt).length;
-        this.notificationService.setInboxUnread(unread);
+        this.notificationService.setInboxUnread(page.unreadTotal);
         this.loading.set(false);
       },
       error: () => {

@@ -104,7 +104,7 @@ describe('InboxComponent', () => {
   }
 
   /** Set up default service spies for a logged-in user with messages. */
-  function setupDefaultSpies(messages = mockMessages) {
+  function setupDefaultSpies(messages = mockMessages, unreadTotal = 1) {
     vi.spyOn(authService, 'currentUser').mockReturnValue(
       mockAuthUser as ReturnType<typeof authService.currentUser>,
     );
@@ -113,7 +113,7 @@ describe('InboxComponent', () => {
       return of(mockSender);
     });
     vi.spyOn(messageService, 'getInbox').mockReturnValue(
-      of({ messages, total: messages.length, page: 1, limit: 10 }),
+      of({ messages, total: messages.length, unreadTotal, page: 1, limit: 10 }),
     );
     vi.spyOn(notificationService, 'startPolling').mockImplementation(() => {});
   }
@@ -174,16 +174,16 @@ describe('InboxComponent', () => {
       expect(el.querySelector('.mb-inbox__empty')).toBeTruthy();
     });
 
-    it('should call setInboxUnread with unread count after load', async () => {
+    it('should set the badge from unreadTotal, not from the unread messages on this page', async () => {
       await createComponent();
-      setupDefaultSpies();
+      // 1 of the 2 mock messages on this page is unread, but the whole inbox has 7
+      setupDefaultSpies(mockMessages, 7);
       const setUnreadSpy = vi.spyOn(notificationService, 'setInboxUnread');
 
       fixture.detectChanges();
       await flushAsync();
 
-      // 1 of the 2 mock messages has readAt undefined (unread)
-      expect(setUnreadSpy).toHaveBeenCalledWith(1);
+      expect(setUnreadSpy).toHaveBeenCalledWith(7);
     });
   });
 

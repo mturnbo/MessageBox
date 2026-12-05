@@ -15,7 +15,7 @@ const makeMessage = (id: number, sentAt: string, readAt?: string): Message => ({
   readAt,
 });
 
-const emptyPage: InboxPage = { messages: [], total: 0, page: 1, limit: 5 };
+const emptyPage: InboxPage = { messages: [], total: 0, unreadTotal: 0, page: 1, limit: 5 };
 
 describe('NotificationService', () => {
   let service: NotificationService;
@@ -82,7 +82,7 @@ describe('NotificationService', () => {
       vi.useFakeTimers();
       // Message sent in the future (relative to real clock) — will be after lastChecked
       const futureMsg = makeMessage(99, new Date(Date.now() + 5000).toISOString());
-      const page: InboxPage = { messages: [futureMsg], total: 1, page: 1, limit: 5 };
+      const page: InboxPage = { messages: [futureMsg], total: 1, unreadTotal: 1, page: 1, limit: 5 };
       vi.spyOn(messageService, 'getInbox').mockReturnValue(of(page));
 
       const initialUnread = service.inboxUnread();
@@ -96,7 +96,7 @@ describe('NotificationService', () => {
     it('should not increment inboxUnread for already-read messages', async () => {
       vi.useFakeTimers();
       const readMsg = makeMessage(88, new Date(Date.now() + 5000).toISOString(), '2024-01-01T00:00:00Z');
-      const page: InboxPage = { messages: [readMsg], total: 1, page: 1, limit: 5 };
+      const page: InboxPage = { messages: [readMsg], total: 1, unreadTotal: 0, page: 1, limit: 5 };
       vi.spyOn(messageService, 'getInbox').mockReturnValue(of(page));
 
       const initialUnread = service.inboxUnread();

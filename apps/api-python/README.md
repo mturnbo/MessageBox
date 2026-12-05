@@ -373,6 +373,8 @@ Check API and database status. No authentication required.
 }
 ```
 
+The inbox response also includes `unreadTotal`, the number of unread messages in the whole inbox (not just the current page).
+
 ### Message Post Response
 
 Extends the message object with thread metadata:

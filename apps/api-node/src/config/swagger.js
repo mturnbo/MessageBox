@@ -131,6 +131,17 @@ const options = {
             limit: { type: 'integer' },
           },
         },
+        InboxResponse: {
+          allOf: [
+            { $ref: '#/components/schemas/MessageListResponse' },
+            {
+              type: 'object',
+              properties: {
+                unreadTotal: { type: 'integer', description: 'Unread messages in the whole inbox, not just this page' },
+              },
+            },
+          ],
+        },
         CreateMessageRequest: {
           type: 'object',
           required: ['senderId', 'recipientId'],

@@ -43,12 +43,14 @@ export interface DeleteMessageRequest {
   deletedBy: number;
 }
 
-export interface InboxPage {
+export interface SentPage {
   messages: Message[];
   total: number;
   page: number;
   limit: number;
 }
 
-/** Same shape as InboxPage — reused for the sent-messages endpoint. */
-export type SentPage = InboxPage;
+export interface InboxPage extends SentPage {
+  /** Unread messages in the whole inbox, not just this page. */
+  unreadTotal: number;
+}

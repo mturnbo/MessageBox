@@ -39,7 +39,7 @@ router.use(apiRateLimiter);
  *         content:
  *           application/json:
  *             schema:
- *               $ref: '#/components/schemas/MessageListResponse'
+ *               $ref: '#/components/schemas/InboxResponse'
  *       400:
  *         $ref: '#/components/responses/BadRequest'
  *       401:

@@ -199,6 +199,11 @@ class MessageListResponse(BaseModel):
     limit: int
 
 
+class InboxResponse(MessageListResponse):
+    model_config = _camel
+    unread_total: int
+
+
 class ThreadOut(BaseModel):
     model_config = _camel
     id: int
