@@ -10,7 +10,6 @@ import logger from '#config/logger.js';
 import { resolveRequestId } from '#utils/requestId.js';
 import { ALLOWED_ORIGINS, SERVER_PORT } from '#config/validateEnv.js';
 
-import indexRouter from '#routes/index.routes.js';
 import authRouter from '#routes/auth.routes.js';
 import usersRouter from '#routes/user.routes.js';
 import messagesRouter from '#routes/message.routes.js';
@@ -46,6 +45,7 @@ export const createApp = () => {
   app.use(express.json());
   app.use(express.urlencoded({ extended: false }));
   app.use(cookieParser());
+  // Serves public/index.html at GET /
   app.use(express.static(path.join(__dirname, 'public')));
 
   // add CORS
@@ -56,7 +56,6 @@ export const createApp = () => {
   app.get('/docs/spec.json', (req, res) => res.json(swaggerSpec));
 
   // add routes
-  app.use('/', indexRouter);
   app.use('/v1/auth', authRouter);
   app.use('/v1/users', usersRouter);
   app.use('/v1/messages', messagesRouter);
