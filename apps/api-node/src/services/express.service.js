@@ -8,7 +8,7 @@ import swaggerUi from 'swagger-ui-express';
 import swaggerSpec from '#config/swagger.js';
 import logger from '#config/logger.js';
 import { resolveRequestId } from '#utils/requestId.js';
-import { ORIGIN, SERVER_PORT } from '#config/validateEnv.js';
+import { ALLOWED_ORIGINS, SERVER_PORT } from '#config/validateEnv.js';
 
 import indexRouter from '#routes/index.routes.js';
 import authRouter from '#routes/auth.routes.js';
@@ -22,7 +22,7 @@ import { handleError } from '#middlewares/handleError.js';
 const __dirname = path.resolve();
 
 const corsOptions = {
-  origin: ORIGIN ? `http://localhost:${ORIGIN}` : false,
+  origin: ALLOWED_ORIGINS.length ? ALLOWED_ORIGINS : false,
   methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
   credentials: true,
   preflightContinue: true,

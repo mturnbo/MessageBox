@@ -34,6 +34,9 @@ const DURATIONS = {
 };
 const DURATION_PATTERN = /^([0-9]+)([smhdw])?$/;
 
+// An exact origin as browsers send it: scheme, host and optional port, no path or trailing slash
+const ORIGIN_PATTERN = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
+
 const readVar = (name) => (process.env[name] ?? '').trim();
 
 // Returns { value } or { error }; value is null when the var is unset or empty
@@ -59,6 +62,16 @@ const parseDuration = (name) => {
   return { value: match[2] ? raw : Number(raw) };
 };
 
+// CORS_ORIGINS is a comma-separated list of full origins, e.g. https://app.example.com,https://admin.example.com
+const parseOrigins = () => {
+  const entries = readVar('CORS_ORIGINS').split(',').map(entry => entry.trim()).filter(Boolean);
+  const invalid = entries.filter(entry => !ORIGIN_PATTERN.test(entry));
+  if (invalid.length) {
+    return { error: `[CONFIG] CORS_ORIGINS entries must be origins like https://app.example.com, got "${invalid.join('", "')}"` };
+  }
+  return { value: entries };
+};
+
 // An invalid value falls back to the default here; validateEnv() reports it and stops startup
 const numericSetting = (name) => parsePositiveInt(name, NUMERIC[name].max).value ?? NUMERIC[name].defaultValue;
 const durationSetting = (name) => parseDuration(name).value ?? DURATIONS[name].defaultValue;
@@ -71,6 +84,9 @@ export const API_RATE_LIMIT_WINDOW_MS = numericSetting('API_RATE_LIMIT_WINDOW_MS
 export const API_RATE_LIMIT_MAX = numericSetting('API_RATE_LIMIT_MAX');
 export const JWT_EXPIRATION_TIME = durationSetting('JWT_EXPIRATION_TIME');
 export const JWT_REFRESH_EXPIRATION_TIME = durationSetting('JWT_REFRESH_EXPIRATION_TIME');
+export const CORS_ORIGINS = parseOrigins().value ?? [];
+// ORIGIN is a shortcut for a local frontend port; CORS_ORIGINS lists full origins for deployed frontends
+export const ALLOWED_ORIGINS = ORIGIN ? [...CORS_ORIGINS, `http://localhost:${ORIGIN}`] : CORS_ORIGINS;
 
 export function validateEnv() {
   const missing = REQUIRED.filter(v => !process.env[v]);
@@ -91,6 +107,8 @@ export function validateEnv() {
     const { error } = parseDuration(name);
     if (error) errors.push(error);
   });
+  const { error: originsError } = parseOrigins();
+  if (originsError) errors.push(originsError);
   if (errors.length) {
     errors.forEach(message => logger.error(message));
     logger.flush(() => process.exit(1));

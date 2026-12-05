@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from app.config import ORIGIN, PORT, validate_env
+from app.config import ALLOWED_ORIGINS, PORT, validate_env
 
 validate_env()
 
@@ -24,13 +24,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.limiter import limiter
 from app.routers import auth, health, messages, refresh, users
-
-origins = [
-    "http://localhost",
-]
-
-if ORIGIN:
-    origins.append(f"http://localhost:{ORIGIN}")
 
 
 def api_docs_urls(env: str) -> dict:
@@ -85,7 +78,7 @@ app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(CorrelationIdMiddleware, header_name="X-Request-ID", generator=lambda: str(uuid4()))
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

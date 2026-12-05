@@ -49,7 +49,8 @@ uv run pytest tests/ -v    # specific directory
 | `JWT_EXPIRATION_TIME`          | Access token lifetime in seconds (default `86400`)      |
 | `JWT_REFRESH_EXPIRATION_TIME`  | Refresh token lifetime in seconds (default `604800`)    |
 | `PORT`                         | Port to listen on in production (default `8000`)        |
-| `ORIGIN`                       | Allowed CORS origin port (e.g. `4000`; unset allows only `http://localhost`) |
+| `ORIGIN`                       | Allowed CORS origin port on `http://localhost` (e.g. `4000`) |
+| `CORS_ORIGINS`                 | Comma-separated allowed CORS origins (e.g. `https://app.example.com,https://admin.example.com`) |
 | `AUTH_RATE_LIMIT_WINDOW_MS`    | Login and refresh rate limit window in ms (default `900000`) |
 | `AUTH_RATE_LIMIT_MAX`          | Login and refresh requests allowed per window (default `10`) |
 | `API_RATE_LIMIT_WINDOW_MS`     | API rate limit window in ms (default `60000`)           |
@@ -57,7 +58,7 @@ uv run pytest tests/ -v    # specific directory
 | `ENV`                          | `production` disables `/docs`, `/redoc` and `/openapi.json` |
 | `RATE_LIMIT_STORAGE_URI`       | Rate limit counter storage (default `memory://`)        |
 
-Numeric values are checked at startup, and an invalid one stops the server with a `[CONFIG]` error. Ports must be between 1 and 65535 and the other numbers, including the JWT lifetimes in seconds, must be positive integers.
+Numeric values are checked at startup, and an invalid one stops the server with a `[CONFIG]` error. Ports must be between 1 and 65535 and the other numbers, including the JWT lifetimes in seconds, must be positive integers. Each `CORS_ORIGINS` entry must be an exact origin (`http` or `https`, host and optional port, no path or trailing slash). `*` is not accepted because the refresh cookie needs credentialed requests. `http://localhost` is always allowed.
 
 The default `memory://` storage keeps rate limit counters per process. When running more than one process (for example PM2 cluster mode with `instances` above 1), point `RATE_LIMIT_STORAGE_URI` at shared storage such as `redis://localhost:6379` so limits apply across all processes. Redis storage needs the `redis` package (`uv add redis`).
 

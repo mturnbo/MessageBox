@@ -5,7 +5,7 @@ const VARS = [
   'SERVER_PORT', 'ORIGIN',
   'AUTH_RATE_LIMIT_WINDOW_MS', 'AUTH_RATE_LIMIT_MAX',
   'API_RATE_LIMIT_WINDOW_MS', 'API_RATE_LIMIT_MAX',
-  'JWT_EXPIRATION_TIME', 'JWT_REFRESH_EXPIRATION_TIME',
+  'JWT_EXPIRATION_TIME', 'JWT_REFRESH_EXPIRATION_TIME', 'CORS_ORIGINS',
 ];
 
 const loadSettings = async (env) => {
@@ -61,5 +61,28 @@ describe('typed settings', () => {
   it('keeps a JWT lifetime with a unit as a string', async () => {
     const settings = await loadSettings({ JWT_EXPIRATION_TIME: '1h' });
     expect(settings.JWT_EXPIRATION_TIME).toBe('1h');
+  });
+
+  describe('CORS origins', () => {
+    it('allows no origins when CORS_ORIGINS and ORIGIN are unset', async () => {
+      const settings = await loadSettings({});
+      expect(settings.CORS_ORIGINS).toEqual([]);
+      expect(settings.ALLOWED_ORIGINS).toEqual([]);
+    });
+
+    it('splits CORS_ORIGINS on commas and trims each entry', async () => {
+      const settings = await loadSettings({ CORS_ORIGINS: ' https://app.example.com , https://admin.example.com:8443,' });
+      expect(settings.CORS_ORIGINS).toEqual(['https://app.example.com', 'https://admin.example.com:8443']);
+    });
+
+    it('adds the localhost ORIGIN port after the listed origins', async () => {
+      const settings = await loadSettings({ CORS_ORIGINS: 'https://app.example.com', ORIGIN: '4000' });
+      expect(settings.ALLOWED_ORIGINS).toEqual(['https://app.example.com', 'http://localhost:4000']);
+    });
+
+    it('falls back to no listed origins for an invalid CORS_ORIGINS', async () => {
+      const settings = await loadSettings({ CORS_ORIGINS: 'https://app.example.com/', ORIGIN: '4000' });
+      expect(settings.ALLOWED_ORIGINS).toEqual(['http://localhost:4000']);
+    });
   });
 });

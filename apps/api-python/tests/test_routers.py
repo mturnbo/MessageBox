@@ -137,6 +137,11 @@ def test_cors_allows_credentials_from_frontend_origin(client):
     assert resp.headers["access-control-allow-origin"] == "http://localhost"
 
 
+def test_cors_rejects_an_unlisted_origin(client):
+    resp = client.post("/v1/auth/logout", headers={"Origin": "https://evil.example.com"})
+    assert "access-control-allow-origin" not in resp.headers
+
+
 def test_auth_wrong_password(client, session):
     make_user(session)
     resp = client.post("/v1/auth", json={"username": "alice", "password": "wrong"})

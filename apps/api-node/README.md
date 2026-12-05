@@ -46,13 +46,14 @@ npm run test:coverage   # with coverage report
 | `JWT_SECRET`                  | —       | Secret for signing JWT tokens (min 32 chars)     |
 | `JWT_EXPIRATION_TIME`         | —       | Access token lifetime (e.g. `1h`, `86400`)       |
 | `JWT_REFRESH_EXPIRATION_TIME` | `7d`    | Refresh token lifetime (e.g. `7d`, `604800`)     |
-| `ORIGIN`                      | —       | Allowed CORS origin port (e.g. `4000`)           |
+| `ORIGIN`                      | —       | Allowed CORS origin port on `http://localhost` (e.g. `4000`) |
+| `CORS_ORIGINS`                | —       | Comma-separated allowed CORS origins (e.g. `https://app.example.com,https://admin.example.com`) |
 | `AUTH_RATE_LIMIT_WINDOW_MS`   | `900000` | Login and refresh rate limit window (ms)        |
 | `AUTH_RATE_LIMIT_MAX`         | `10`    | Login and refresh requests allowed per window    |
 | `API_RATE_LIMIT_WINDOW_MS`    | `60000` | API rate limit window (ms)                       |
 | `API_RATE_LIMIT_MAX`          | `60`    | API requests allowed per window                  |
 
-Numeric values are checked at startup, and an invalid one stops the server with a `[CONFIG]` error. Ports must be between 1 and 65535 and the other numbers must be positive integers. A JWT lifetime is a number of seconds, or a number followed by `s`, `m`, `h`, `d` or `w`.
+Numeric values are checked at startup, and an invalid one stops the server with a `[CONFIG]` error. Ports must be between 1 and 65535 and the other numbers must be positive integers. A JWT lifetime is a number of seconds, or a number followed by `s`, `m`, `h`, `d` or `w`. Each `CORS_ORIGINS` entry must be an exact origin (`http` or `https`, host and optional port, no path or trailing slash). `*` is not accepted because the refresh cookie needs credentialed requests. When neither `ORIGIN` nor `CORS_ORIGINS` is set, no cross-origin requests are allowed.
 
 ## Authentication
 

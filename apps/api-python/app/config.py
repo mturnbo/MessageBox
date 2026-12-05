@@ -32,6 +32,9 @@ _NUMERIC = {
     "ORIGIN": (None, MAX_PORT),
 }
 
+# An exact origin as browsers send it: scheme, host and optional port, no path or trailing slash
+_ORIGIN_PATTERN = r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?"
+
 
 def _parse_positive_int(name, maximum=None):
     """The var as an int, None when unset or empty, or raises ValueError when it is not a positive integer."""
@@ -64,6 +67,31 @@ PORT = _numeric_setting("PORT")
 ORIGIN = _numeric_setting("ORIGIN")
 
 
+def _parse_origins():
+    """CORS_ORIGINS as a list of origins, or raises ValueError naming the entries that are not origins."""
+    entries = [entry.strip() for entry in os.getenv("CORS_ORIGINS", "").split(",") if entry.strip()]
+    invalid = [entry for entry in entries if not re.fullmatch(_ORIGIN_PATTERN, entry)]
+    if invalid:
+        got = ", ".join(repr(entry) for entry in invalid)
+        raise ValueError(f"[CONFIG] CORS_ORIGINS entries must be origins like https://app.example.com, got {got}")
+    return entries
+
+
+def _cors_origins_setting():
+    # An invalid list falls back to no listed origins here; validate_env() reports it and stops startup
+    try:
+        return _parse_origins()
+    except ValueError:
+        return []
+
+
+CORS_ORIGINS = _cors_origins_setting()
+# ORIGIN is a shortcut for a local frontend port; CORS_ORIGINS lists full origins for deployed frontends
+ALLOWED_ORIGINS = ["http://localhost", *CORS_ORIGINS]
+if ORIGIN:
+    ALLOWED_ORIGINS.append(f"http://localhost:{ORIGIN}")
+
+
 def _exit_with(errors):
     for message in errors:
         print(message, file=sys.stderr, flush=True)
@@ -82,5 +110,9 @@ def validate_env():
             _parse_positive_int(name, maximum)
         except ValueError as err:
             errors.append(str(err))
+    try:
+        _parse_origins()
+    except ValueError as err:
+        errors.append(str(err))
     if errors:
         _exit_with(errors)
