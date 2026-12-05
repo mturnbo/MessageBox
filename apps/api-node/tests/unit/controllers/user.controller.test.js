@@ -451,6 +451,36 @@ describe('UserController', () => {
 
       expect(res.status).toHaveBeenCalledWith(400);
     });
+
+    it.each([
+      ['missing', undefined],
+      ['null', null],
+      ['a string', 'Newlast'],
+      ['a number', 5],
+      ['an array', ['lastName']],
+    ])('should return 400 without a lookup when userUpdate is %s', async (_label, userUpdate) => {
+      const findByPk = sandbox.stub(User, 'findByPk');
+      req.body = { id: 1, userUpdate };
+
+      await UserController.updateUser(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ error: { message: 'userUpdate must be an object' } });
+      sinon.assert.notCalled(findByPk);
+    });
+
+    it('should accept an empty userUpdate and save no changes', async () => {
+      const mockUser = User.build({ id: 1, username: 'user1', email: 'user1@email.com' });
+      const save = sandbox.stub(mockUser, 'save').resolves(mockUser);
+      sandbox.stub(User, 'findByPk').resolves(mockUser);
+      req.body = { id: 1, userUpdate: {} };
+
+      await UserController.updateUser(req, res);
+
+      sinon.assert.calledOnce(save);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(mockUser.username).toBe('user1');
+    });
   });
 
 });

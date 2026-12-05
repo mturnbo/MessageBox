@@ -161,7 +161,7 @@ Update one or more fields on an existing user.
 }
 ```
 
-`userUpdate` may contain any subset of: `username`, `email`, `password`, `firstName`, `lastName`, `deviceAddress`.
+`userUpdate` may contain any subset of: `username`, `email`, `password`, `firstName`, `lastName`, `deviceAddress`. A missing or non-object `userUpdate` returns `400`.
 
 **Response `200`:** `{ "status": "User updated", "user": { ...userObject } }`
 
