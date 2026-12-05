@@ -30,6 +30,21 @@ describe('MessageController', () => {
   });
 
   describe('createMessage', () => {
+    it.each([
+      ['missing', undefined],
+      ['null', null],
+      ['not a number', 'bob'],
+    ])('should return 400 without creating when recipientId is %s', async (_label, recipientId) => {
+      const create = sandbox.stub(Message, 'create');
+      req.body = { senderId: 1, recipientId, body: 'Hi' };
+
+      await MessageController.createMessage(req, res);
+
+      sinon.assert.notCalled(create);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ error: { message: 'recipientId is required' } });
+    });
+
     it('should create a new message successfully', async () => {
       const mockMessageData = {
         senderId: 1,
@@ -268,6 +283,17 @@ describe('MessageController', () => {
       req.user = { id: 2 };
     });
 
+    it('should return 400 before the transaction when recipientId is null', async () => {
+      req.body = { replyToId: 10, senderId: 2, recipientId: null, body: 'reply' };
+      const transaction = sandbox.stub(sequelize, 'transaction');
+
+      await MessageController.replyToMessage(req, res);
+
+      sinon.assert.notCalled(transaction);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ error: { message: 'recipientId is required' } });
+    });
+
     it('should reject a key over 200 characters with 400 before the transaction', async () => {
       req.body = { replyToId: 10, senderId: 2, recipientId: 1, body: 'reply', clientMessageId: 'k'.repeat(201) };
       const transaction = sandbox.stub(sequelize, 'transaction');
@@ -379,7 +405,7 @@ describe('MessageController', () => {
     });
 
     it('should return 404 when replying to a missing message', async () => {
-      req.body = { replyToId: 999, body: 'reply body' };
+      req.body = { replyToId: 999, senderId: 2, recipientId: 1, body: 'reply body' };
       req.get = jest.fn().mockReturnValue('reply-key-3');
 
       sandbox.stub(sequelize, 'transaction').callsFake(async (callback) => callback({}));

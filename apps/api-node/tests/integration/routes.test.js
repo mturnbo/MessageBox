@@ -383,6 +383,31 @@ describe('API routes end to end', () => {
       expect(res.status).toBe(403);
       sinon.assert.notCalled(destroy);
     });
+
+    it('keeps messages for the other party when a user deletes their account', async () => {
+      sandbox.stub(sequelize, 'transaction').callsFake(async (work) => work({}));
+      const destroy = sandbox.stub(bob, 'destroy').resolves();
+      const update = sandbox.stub(Message, 'update').resolves([1]);
+
+      const res = await request(app).delete(`/v1/users/delete/${bob.id}`).set(authHeader(bob));
+
+      expect(res.status).toBe(200);
+      sinon.assert.calledWithMatch(update, { senderId: null }, { where: { senderId: bob.id } });
+      sinon.assert.calledWithMatch(update, { recipientId: null }, { where: { recipientId: bob.id } });
+      sinon.assert.calledOnce(destroy);
+    });
+
+    it('lists a message from a deleted user with a null sender', async () => {
+      const orphan = Message.build({ id: 30, senderId: null, recipientId: bob.id, body: 'Hi', clientMessageId: '9:key' }, existing);
+      sandbox.stub(Message, 'findAndCountAll').resolves({ rows: [orphan], count: 1 });
+      sandbox.stub(Message, 'count').resolves(1);
+      sandbox.stub(User, 'findAll').resolves([bob]);
+
+      const res = await request(app).get(`/v1/messages/inbox?recipientId=${bob.id}`).set(authHeader(bob));
+
+      expect(res.status).toBe(200);
+      expect(res.body.messages[0]).toMatchObject({ senderId: null, senderName: null, clientMessageId: null });
+    });
   });
 
   describe('health, index and unknown routes', () => {

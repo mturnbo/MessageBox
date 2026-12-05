@@ -2,13 +2,13 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.security import HTTPBearer
-from sqlalchemy import or_
+from sqlalchemy import or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.database import get_session
 from app.limiter import API_RATE_LIMIT, AUTH_RATE_LIMIT, limiter
-from app.models.dbmodels import User, UserOut, UserSummary, UserUpdateRequest
+from app.models.dbmodels import Message, User, UserOut, UserSummary, UserUpdateRequest
 from app.models.newuser import NewUser
 from app.utilites.password import generate_hashed_password, get_current_user
 
@@ -185,6 +185,9 @@ def delete_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    # The other party keeps the conversation; the deleted user's side shows as a deleted user
+    session.execute(update(Message).where(Message.sender_id == id).values(sender_id=None))
+    session.execute(update(Message).where(Message.recipient_id == id).values(recipient_id=None))
     out = _user_out(user)
     session.delete(user)
     session.commit()

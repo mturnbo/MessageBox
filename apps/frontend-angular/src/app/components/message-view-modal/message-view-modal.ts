@@ -19,6 +19,11 @@ export class MessageViewModalComponent {
   @Output() close = new EventEmitter<void>();
   @Output() reply = new EventEmitter<Message>();
 
+  /** A deleted sender can't receive a reply. */
+  get canReply(): boolean {
+    return this.message?.senderId !== null;
+  }
+
   onClose(): void {
     this.close.emit();
   }

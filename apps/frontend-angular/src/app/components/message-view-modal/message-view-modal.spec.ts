@@ -101,6 +101,14 @@ describe('MessageViewModalComponent', () => {
     expect(replySpy).toHaveBeenCalledWith(unreadMessage);
   });
 
+  it('should hide Reply and the sender id when the sender was deleted', async () => {
+    await render({ ...unreadMessage, senderId: null, senderName: 'Deleted user' });
+
+    expect(text()).toContain('Deleted user');
+    expect(text()).not.toContain('User #');
+    expect(button('Reply')).toBeUndefined();
+  });
+
   it('should not emit reply when there is no message', async () => {
     await render(null);
     const replySpy = vi.fn();

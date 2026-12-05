@@ -2,7 +2,7 @@ import { Injectable, OnDestroy, signal } from '@angular/core';
 import { Subject, interval, Subscription } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import { MessageService } from './message.service';
-import { Message } from '../../models/message.model';
+import { Message, userLabel } from '../../models/message.model';
 import { environment } from '../../../environments/environment';
 
 export interface NewMessageNotification {
@@ -70,7 +70,7 @@ export class NotificationService implements OnDestroy {
           (m) => !m.readAt && new Date(m.sentAt) > this.lastChecked,
         );
         fresh.forEach((m) => {
-          const senderName = m.senderName ?? `User #${m.senderId}`;
+          const senderName = userLabel(m.senderId, m.senderName);
           this.newMessage$.next({ message: m, senderName });
         });
         if (fresh.length > 0) {
