@@ -386,19 +386,21 @@ const MessageController = {
     try {
       const message = await Message.findByPk(id);
       if (message) {
+        // requireOwnership accepts a numeric string, so compare as a number
+        const deletedBy = parseInt(req.body.deletedBy, 10);
         // 404 rather than 403 so non-participants can't probe which message ids exist
-        if (req.body.deletedBy !== message.senderId && req.body.deletedBy !== message.recipientId) {
+        if (deletedBy !== message.senderId && deletedBy !== message.recipientId) {
           return sendError(res, 404, 'Message not found');
         }
 
         // A message sent to yourself is deleted on both sides, with one save
         const deleteDate = formatTimestamp();
         let statusMsg = '';
-        if (req.body.deletedBy === message.senderId) {
+        if (deletedBy === message.senderId) {
           message.deletedBySender = deleteDate;
           statusMsg = 'Message deleted successfully by sender';
         }
-        if (req.body.deletedBy === message.recipientId) {
+        if (deletedBy === message.recipientId) {
           message.deletedByRecipient = deleteDate;
           statusMsg = 'Message deleted successfully by recipient';
         }

@@ -896,6 +896,27 @@ describe('MessageController', () => {
       });
     });
 
+    it('should accept deletedBy as a numeric string', async () => {
+      const mockMessage = {
+        id: 1,
+        senderId: 100,
+        recipientId: 200,
+        deletedBySender: null,
+        deletedByRecipient: null,
+        save: jest.fn().mockResolvedValue(true)
+      };
+
+      req.body = {id: 1, deletedBy: '200'};
+      sandbox.stub(Message, 'findByPk').resolves(mockMessage);
+
+      await MessageController.deleteMessage(req, res);
+
+      expect(mockMessage.deletedByRecipient).toBe('2024-01-01 12:00:00');
+      expect(mockMessage.deletedBySender).toBeNull();
+      expect(mockMessage.save).toHaveBeenCalledTimes(1);
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
     it('should return 404 when message not found', async () => {
       req.body = {id: 999, deletedBy: 100};
       sandbox.stub(Message, 'findByPk').resolves(null);

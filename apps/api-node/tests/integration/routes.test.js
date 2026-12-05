@@ -271,6 +271,18 @@ describe('API routes end to end', () => {
       sinon.assert.notCalled(save);
     });
 
+    it('accepts deletedBy as a numeric string', async () => {
+      const save = sandbox.stub(parent, 'save').resolves(parent);
+
+      const res = await request(app)
+        .post('/v1/messages/delete')
+        .set(authHeader(bob))
+        .send({ id: PARENT_ID, deletedBy: String(bob.id) });
+
+      expect(res.status).toBe(200);
+      sinon.assert.calledOnce(save);
+    });
+
     it('answers a non-party deleting a message with 404', async () => {
       const save = sandbox.stub(parent, 'save').resolves(parent);
 
