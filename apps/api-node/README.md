@@ -266,7 +266,7 @@ Reply to an existing message. Creates or joins a thread.
 
 #### `POST /v1/messages/read`
 
-Mark a message as read. Only the message's recipient can do this; anyone else gets `403`.
+Mark a message as read. Only the message's recipient can do this. The sender gets `403`, and anyone who is not a party to the message gets the same `404` as for a message that does not exist.
 
 **Request body:**
 ```json
