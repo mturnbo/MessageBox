@@ -1,4 +1,5 @@
 // User Controller
+import Message from '#models/message.model.js';
 import User from '#models/user.model.js';
 import { Op } from "sequelize";
 import { QUERIES } from "#config/constants.js";
@@ -123,6 +124,13 @@ const UserController = {
     try {
       const user = await User.findByPk(id);
       if (user) {
+        // Messages keep a RESTRICT foreign key to users, so a user with messages can't be deleted
+        const messageCount = await Message.count({
+          where: { [Op.or]: [{ senderId: user.id }, { recipientId: user.id }] },
+        });
+        if (messageCount > 0) {
+          return sendError(res, 409, 'User has messages');
+        }
         await user.destroy();
         res.status(200).json(user);
       } else {

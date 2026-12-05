@@ -371,6 +371,17 @@ describe('API routes end to end', () => {
       expect(res.status).toBe(403);
       sinon.assert.notCalled(destroy);
     });
+
+    it('answers 409 when deleting a user who has messages', async () => {
+      const destroy = sandbox.stub(bob, 'destroy');
+      sandbox.stub(Message, 'count').resolves(1);
+
+      const res = await request(app).delete(`/v1/users/delete/${bob.id}`).set(authHeader(bob));
+
+      expect(res.status).toBe(409);
+      expect(res.body.error.message).toBe('User has messages');
+      sinon.assert.notCalled(destroy);
+    });
   });
 
   describe('health, index and unknown routes', () => {

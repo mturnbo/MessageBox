@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 
 from app.database import get_session
 from app.limiter import API_RATE_LIMIT, AUTH_RATE_LIMIT, limiter
-from app.models.dbmodels import User, UserOut, UserSummary, UserUpdateRequest
+from app.models.dbmodels import Message, User, UserOut, UserSummary, UserUpdateRequest
 from app.models.newuser import NewUser
 from app.utilites.password import generate_hashed_password, get_current_user
 
@@ -184,6 +184,13 @@ def delete_user(
     user = session.get(User, id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+
+    # Messages keep a RESTRICT foreign key to users, so a user with messages can't be deleted
+    has_messages = session.exec(
+        select(Message.id).where(or_(Message.sender_id == id, Message.recipient_id == id)).limit(1)
+    ).first()
+    if has_messages is not None:
+        raise HTTPException(status_code=409, detail="User has messages")
 
     out = _user_out(user)
     session.delete(user)

@@ -255,3 +255,10 @@ def test_message_filter_by_recipient(session, two_users):
     results = session.exec(select(Message).where(Message.recipient_id == bob.id)).all()
     assert len(results) == 1
     assert results[0].subject == "msg1"
+
+
+@pytest.mark.parametrize("column", ["sender_id", "recipient_id"])
+def test_message_user_foreign_keys_restrict_delete(column):
+    (fk,) = Message.__table__.c[column].foreign_keys
+    assert fk.target_fullname == "users.id"
+    assert fk.ondelete == "RESTRICT"

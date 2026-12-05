@@ -100,8 +100,8 @@ class UserUpdateRequest(BaseModel):
 class Message(SQLModel, table=True):
     __tablename__ = "messages"
     id: int | None = Field(default=None, primary_key=True)
-    sender_id: int = Field(foreign_key="users.id", index=True)
-    recipient_id: int = Field(foreign_key="users.id", index=True)
+    sender_id: int = Field(foreign_key="users.id", ondelete="RESTRICT", index=True)
+    recipient_id: int = Field(foreign_key="users.id", ondelete="RESTRICT", index=True)
     subject: str | None = None
     body: str | None = None
     sent_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

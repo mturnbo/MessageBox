@@ -1208,6 +1208,29 @@ def test_delete_user(client, session):
     assert resp2.status_code == 404
 
 
+@pytest.mark.parametrize("role", ["sender", "recipient"])
+def test_delete_user_with_messages_returns_409(client, session, role):
+    alice = make_user(session)
+    bob = make_user(session, username="bob", email="bob@example.com")
+    if role == "sender":
+        make_message(session, alice.id, bob.id)
+    else:
+        make_message(session, bob.id, alice.id)
+    resp = client.delete(f"/v1/users/delete/{alice.id}", headers=auth_headers())
+    assert resp.status_code == 409
+    assert resp.json()["error"]["message"] == "User has messages"
+    assert session.get(User, alice.id) is not None
+
+
+def test_delete_user_ignores_other_users_messages(client, session):
+    alice = make_user(session)
+    bob = make_user(session, username="bob", email="bob@example.com")
+    carol = make_user(session, username="carol", email="carol@example.com")
+    make_message(session, bob.id, carol.id)
+    resp = client.delete(f"/v1/users/delete/{alice.id}", headers=auth_headers())
+    assert resp.status_code == 200
+
+
 def test_delete_user_not_found(client, session):
     # With ownership middleware, trying to delete another user's id returns 403.
     make_user(session)
