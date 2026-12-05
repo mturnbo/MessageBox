@@ -426,6 +426,12 @@ describe('API routes end to end', () => {
       expect(res.headers['access-control-allow-credentials']).toBe('true');
     });
 
+    it('does not allow CORS requests from an unlisted origin', async () => {
+      const res = await request(app).post('/v1/auth/logout').set('Origin', 'https://evil.example.com');
+
+      expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    });
+
     it('clears the cookie on logout', async () => {
       const res = await request(app).post('/v1/auth/logout');
 

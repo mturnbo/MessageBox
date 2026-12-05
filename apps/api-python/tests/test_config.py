@@ -66,13 +66,14 @@ NUMERIC_VARS = [
     "PORT",
     "ORIGIN",
 ]
+OPTIONAL_VARS = [*NUMERIC_VARS, "CORS_ORIGINS"]
 
 
 @pytest.fixture
 def required_env(monkeypatch):
     for var, val in ALL_REQUIRED.items():
         monkeypatch.setenv(var, val)
-    for var in NUMERIC_VARS:
+    for var in OPTIONAL_VARS:
         monkeypatch.delenv(var, raising=False)
     return monkeypatch
 
@@ -119,12 +120,56 @@ def test_validate_env_reports_every_invalid_var(required_env, capsys):
     assert "API_RATE_LIMIT_MAX must be a positive integer" in stderr
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://app.example.com",
+        "http://localhost:4000",
+        "https://app.example.com,https://admin.example.com:8443",
+        " https://app.example.com , ",
+        "",
+    ],
+)
+def test_validate_env_accepts_valid_cors_origins(required_env, value):
+    required_env.setenv("CORS_ORIGINS", value)
+    validate_env()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "*",
+        "app.example.com",
+        "https://app.example.com/",
+        "https://app.example.com/path",
+        "ftp://app.example.com",
+        "https://app.example.com:443:1",
+        "https://user@app.example.com",
+    ],
+)
+def test_validate_env_exits_when_cors_origins_entry_is_invalid(required_env, capsys, value):
+    required_env.setenv("CORS_ORIGINS", value)
+    with pytest.raises(SystemExit) as exc:
+        validate_env()
+    assert exc.value.code == 1
+    assert "[CONFIG] CORS_ORIGINS entries must be origins" in capsys.readouterr().err
+
+
+def test_validate_env_names_only_the_invalid_cors_origins(required_env, capsys):
+    required_env.setenv("CORS_ORIGINS", "https://app.example.com,https://bad.example.com/,*")
+    with pytest.raises(SystemExit):
+        validate_env()
+    stderr = capsys.readouterr().err
+    assert "got 'https://bad.example.com/', '*'" in stderr
+    assert "'https://app.example.com'" not in stderr
+
+
 def _reload_config(monkeypatch, **env):
     import importlib
 
     import app.config as config_module
 
-    for var in NUMERIC_VARS:
+    for var in OPTIONAL_VARS:
         monkeypatch.delenv(var, raising=False)
     for var, val in env.items():
         monkeypatch.setenv(var, val)
@@ -165,6 +210,30 @@ def test_config_uses_defaults_when_numeric_vars_are_unset(monkeypatch, restore_c
 def test_config_falls_back_to_default_for_an_invalid_value(monkeypatch, restore_config):
     config = _reload_config(monkeypatch, AUTH_RATE_LIMIT_WINDOW_MS="abc")
     assert config.AUTH_RATE_LIMIT_WINDOW_MS == 900000
+
+
+def test_config_allows_only_localhost_when_cors_vars_are_unset(monkeypatch, restore_config):
+    config = _reload_config(monkeypatch)
+    assert config.CORS_ORIGINS == []
+    assert config.ALLOWED_ORIGINS == ["http://localhost"]
+
+
+def test_config_splits_cors_origins_and_adds_the_origin_port(monkeypatch, restore_config):
+    config = _reload_config(
+        monkeypatch, CORS_ORIGINS=" https://app.example.com , https://admin.example.com:8443,", ORIGIN="4000"
+    )
+    assert config.CORS_ORIGINS == ["https://app.example.com", "https://admin.example.com:8443"]
+    assert config.ALLOWED_ORIGINS == [
+        "http://localhost",
+        "https://app.example.com",
+        "https://admin.example.com:8443",
+        "http://localhost:4000",
+    ]
+
+
+def test_config_falls_back_to_no_listed_origins_for_invalid_cors_origins(monkeypatch, restore_config):
+    config = _reload_config(monkeypatch, CORS_ORIGINS="https://app.example.com/")
+    assert config.ALLOWED_ORIGINS == ["http://localhost"]
 
 
 @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])

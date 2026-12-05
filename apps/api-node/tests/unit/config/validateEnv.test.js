@@ -140,6 +140,43 @@ describe('validateEnv', () => {
       });
     });
 
+    describe('CORS_ORIGINS', () => {
+      it.each([
+        'https://app.example.com',
+        'http://localhost:4000',
+        'https://app.example.com,https://admin.example.com:8443',
+        ' https://app.example.com , ',
+        '',
+      ])('accepts "%s"', (value) => {
+        process.env.CORS_ORIGINS = value;
+        validateEnv();
+        expect(exitSpy).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        '*',
+        'app.example.com',
+        'https://app.example.com/',
+        'https://app.example.com/path',
+        'ftp://app.example.com',
+        'https://app.example.com:443:1',
+        'https://user@app.example.com',
+      ])('exits for "%s"', (value) => {
+        process.env.CORS_ORIGINS = value;
+        validateEnv();
+        expect(exitSpy).toHaveBeenCalledWith(1);
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('[CONFIG] CORS_ORIGINS entries must be origins'));
+      });
+
+      it('names only the invalid entries', () => {
+        process.env.CORS_ORIGINS = 'https://app.example.com,https://bad.example.com/,*';
+        validateEnv();
+        expect(errorSpy).toHaveBeenCalledWith(
+          '[CONFIG] CORS_ORIGINS entries must be origins like https://app.example.com, got "https://bad.example.com/", "*"',
+        );
+      });
+    });
+
     it('reports every invalid var at once', () => {
       process.env.SERVER_PORT = 'abc';
       process.env.API_RATE_LIMIT_MAX = '0';
