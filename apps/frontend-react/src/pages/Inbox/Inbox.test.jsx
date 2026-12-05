@@ -97,4 +97,16 @@ describe('Inbox', () => {
     await waitFor(() => expect(messageService.archiveMessage).toHaveBeenCalledWith(1, 1));
     expect(screen.queryByText('Hello')).not.toBeInTheDocument();
   });
+
+  it('labels a message from a deleted user without looking them up', async () => {
+    vi.mocked(messageService.getInbox).mockResolvedValue({
+      messages: [{ id: 3, senderId: null, recipientId: 1, subject: 'Orphan', body: 'Hi', sentAt: new Date().toISOString(), readAt: null }],
+      total: 1,
+      page: 1,
+      limit: 10,
+    });
+    renderInbox();
+    await waitFor(() => expect(screen.getByText('Deleted user')).toBeInTheDocument());
+    expect(userService.getUser).not.toHaveBeenCalled();
+  });
 });

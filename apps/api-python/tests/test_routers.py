@@ -1208,27 +1208,47 @@ def test_delete_user(client, session):
     assert resp2.status_code == 404
 
 
-@pytest.mark.parametrize("role", ["sender", "recipient"])
-def test_delete_user_with_messages_returns_409(client, session, role):
-    alice = make_user(session)
-    bob = make_user(session, username="bob", email="bob@example.com")
-    if role == "sender":
-        make_message(session, alice.id, bob.id)
-    else:
-        make_message(session, bob.id, alice.id)
-    resp = client.delete(f"/v1/users/delete/{alice.id}", headers=auth_headers())
-    assert resp.status_code == 409
-    assert resp.json()["error"]["message"] == "User has messages"
-    assert session.get(User, alice.id) is not None
-
-
-def test_delete_user_ignores_other_users_messages(client, session):
+def test_delete_user_keeps_messages_for_the_other_party(client, session):
     alice = make_user(session)
     bob = make_user(session, username="bob", email="bob@example.com")
     carol = make_user(session, username="carol", email="carol@example.com")
-    make_message(session, bob.id, carol.id)
+    sent = make_message(session, alice.id, bob.id)
+    received = make_message(session, bob.id, alice.id)
+    unrelated = make_message(session, bob.id, carol.id)
+
     resp = client.delete(f"/v1/users/delete/{alice.id}", headers=auth_headers())
     assert resp.status_code == 200
+
+    session.expire_all()
+    assert session.get(User, alice.id) is None
+    assert (session.get(Message, sent.id).sender_id, session.get(Message, sent.id).recipient_id) == (None, bob.id)
+    assert (session.get(Message, received.id).sender_id, session.get(Message, received.id).recipient_id) == (
+        bob.id,
+        None,
+    )
+    assert (session.get(Message, unrelated.id).sender_id, session.get(Message, unrelated.id).recipient_id) == (
+        bob.id,
+        carol.id,
+    )
+
+
+def test_message_from_deleted_user_shows_null_sender_in_inbox(client, session):
+    alice = make_user(session)
+    bob = make_user(session, username="bob", email="bob@example.com")
+    msg = make_message(session, alice.id, bob.id)
+    msg.client_message_id = f"{alice.id}:my-key"
+    session.add(msg)
+    session.commit()
+
+    client.delete(f"/v1/users/delete/{alice.id}", headers=auth_headers())
+    resp = client.get(f"/v1/messages/inbox?recipientId={bob.id}", headers=auth_headers("bob"))
+
+    assert resp.status_code == 200
+    (item,) = resp.json()["messages"]
+    assert item["senderId"] is None
+    assert item["senderName"] is None
+    assert item["clientMessageId"] is None
+    assert item["recipientId"] == bob.id
 
 
 def test_delete_user_not_found(client, session):

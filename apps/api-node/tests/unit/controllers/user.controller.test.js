@@ -2,6 +2,7 @@ import {beforeEach, describe, expect, it, jest} from "@jest/globals";
 import sinon from 'sinon';
 import UserController from '#controllers/user.controller';
 import Message from '#models/message.model.js';
+import sequelize from '#config/database.js';
 import User from '#models/user.model';
 import UserService from '#services/user.service.js';
 import { Op, UniqueConstraintError } from 'sequelize';
@@ -485,54 +486,49 @@ describe('UserController', () => {
   });
 
   describe('deleteUser', () => {
-    it('should delete a user who has no messages', async () => {
+    it('should clear the user from their messages and delete them in one transaction', async () => {
+      const transaction = { id: 'tx' };
       const mockUser = User.build({ id: 1, username: 'user1', email: 'user1@email.com' });
       const destroy = sandbox.stub(mockUser, 'destroy').resolves();
       sandbox.stub(User, 'findByPk').resolves(mockUser);
-      const count = sandbox.stub(Message, 'count').resolves(0);
+      sandbox.stub(sequelize, 'transaction').callsFake(async (work) => work(transaction));
+      const update = sandbox.stub(Message, 'update').resolves([1]);
       req.params = { id: '1' };
 
       await UserController.deleteUser(req, res);
 
-      sinon.assert.calledWith(count, { where: { [Op.or]: [{ senderId: 1 }, { recipientId: 1 }] } });
-      sinon.assert.calledOnce(destroy);
+      sinon.assert.calledTwice(update);
+      sinon.assert.calledWith(update.firstCall, { senderId: null }, { where: { senderId: 1 }, transaction });
+      sinon.assert.calledWith(update.secondCall, { recipientId: null }, { where: { recipientId: 1 }, transaction });
+      sinon.assert.calledWith(destroy, { transaction });
+      sinon.assert.callOrder(update, destroy);
       expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(mockUser);
     });
 
-    it('should return 409 without deleting when the user has messages', async () => {
+    it('should return 404 without a transaction when the user does not exist', async () => {
+      sandbox.stub(User, 'findByPk').resolves(null);
+      const transaction = sandbox.stub(sequelize, 'transaction');
+      req.params = { id: '1' };
+
+      await UserController.deleteUser(req, res);
+
+      sinon.assert.notCalled(transaction);
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({ error: { message: 'User not found' } });
+    });
+
+    it('should return 500 when clearing messages fails', async () => {
       const mockUser = User.build({ id: 1, username: 'user1', email: 'user1@email.com' });
       const destroy = sandbox.stub(mockUser, 'destroy').resolves();
       sandbox.stub(User, 'findByPk').resolves(mockUser);
-      sandbox.stub(Message, 'count').resolves(1);
+      sandbox.stub(sequelize, 'transaction').callsFake(async (work) => work({}));
+      sandbox.stub(Message, 'update').rejects(new Error('Database error'));
       req.params = { id: '1' };
 
       await UserController.deleteUser(req, res);
 
       sinon.assert.notCalled(destroy);
-      expect(res.status).toHaveBeenCalledWith(409);
-      expect(res.json).toHaveBeenCalledWith({ error: { message: 'User has messages' } });
-    });
-
-    it('should return 404 when the user does not exist', async () => {
-      sandbox.stub(User, 'findByPk').resolves(null);
-      const count = sandbox.stub(Message, 'count');
-      req.params = { id: '1' };
-
-      await UserController.deleteUser(req, res);
-
-      sinon.assert.notCalled(count);
-      expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith({ error: { message: 'User not found' } });
-    });
-
-    it('should return 500 when the message count fails', async () => {
-      const mockUser = User.build({ id: 1, username: 'user1', email: 'user1@email.com' });
-      sandbox.stub(User, 'findByPk').resolves(mockUser);
-      sandbox.stub(Message, 'count').rejects(new Error('Database error'));
-      req.params = { id: '1' };
-
-      await UserController.deleteUser(req, res);
-
       expect(res.status).toHaveBeenCalledWith(500);
     });
   });

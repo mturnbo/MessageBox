@@ -189,11 +189,9 @@ Update one or more fields on an existing user.
 
 #### `DELETE /v1/users/delete/{id}`
 
-Delete a user by numeric ID. A user who has sent or received messages can't be deleted.
+Delete a user by numeric ID. Their messages stay with the other party, with `senderId` or `recipientId` set to `null`.
 
 **Response `200`:** deleted user object
-
-**Response `409`:** the user has messages
 
 ---
 

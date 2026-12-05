@@ -15,7 +15,7 @@ import { MessageService } from '../../core/services/message.service';
 import { AuthService } from '../../core/services/auth.service';
 import { UserService } from '../../core/services/user.service';
 import { NotificationService } from '../../core/services/notification.service';
-import { Message } from '../../models/message.model';
+import { Message, userLabel } from '../../models/message.model';
 import { MessageViewModalComponent } from '../message-view-modal/message-view-modal';
 import { ComposeModalComponent } from '../compose-modal/compose-modal';
 
@@ -89,7 +89,7 @@ export class InboxComponent implements OnInit, OnDestroy {
       next: (page) => {
         const messages = page.messages.map((m) => ({
           ...m,
-          senderName: m.senderName ?? `User #${m.senderId}`,
+          senderName: userLabel(m.senderId, m.senderName),
         }));
         this.messages.set(messages);
         this.totalRecords.set(page.total);

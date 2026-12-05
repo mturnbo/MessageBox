@@ -285,6 +285,23 @@ describe('ComposeModalComponent', () => {
       expect(component.loading).toBe(false);
     });
 
+    it('should not send a reply to a deleted user', async () => {
+      await createComponent();
+      setupDefaultSpies();
+      const reply = vi.spyOn(messageService, 'replyToMessage');
+      component.replyTo = { ...mockSentMessage, senderId: null };
+
+      fixture.detectChanges();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+      component.form.controls['body'].setValue('Hello!');
+      component.onSubmit();
+
+      expect(reply).not.toHaveBeenCalled();
+      expect(component.errorMessage).toBe('This user has deleted their account.');
+      expect(component.loading).toBe(false);
+    });
+
     it('should reset form after successful send', async () => {
       await createComponent();
       setupDefaultSpies();

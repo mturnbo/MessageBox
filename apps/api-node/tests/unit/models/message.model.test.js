@@ -27,6 +27,16 @@ describe('Message clientMessageId', () => {
     expect(clientMessageIdOf(1, null)).toBeNull();
   });
 
+  it('hides the key once the sender is deleted', () => {
+    expect(clientMessageIdOf(null, '1:my-key')).toBeNull();
+  });
+
+  it('allows a null sender and recipient for deleted users', () => {
+    const message = Message.build({ senderId: null, recipientId: null });
+    expect(message.senderId).toBeNull();
+    expect(message.recipientId).toBeNull();
+  });
+
   it('stores the scoped value in the database column', () => {
     const message = Message.build({ senderId: 1, recipientId: 2, clientMessageId: '1:my-key' });
     expect(message.getDataValue('clientMessageId')).toBe('1:my-key');

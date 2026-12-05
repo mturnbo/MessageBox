@@ -55,4 +55,23 @@ describe('MessageViewModal', () => {
     // We verify it's wired as onHide:
     expect(onClose).toBeDefined();
   });
+
+  it('shows Reply for a message from an existing user', () => {
+    render(
+      <PrimeReactProvider>
+        <MessageViewModal message={MSG} onClose={vi.fn()} onReply={vi.fn()} />
+      </PrimeReactProvider>,
+    );
+    expect(screen.getByRole('button', { name: /reply/i })).toBeInTheDocument();
+  });
+
+  it('hides Reply when the sender was deleted', () => {
+    render(
+      <PrimeReactProvider>
+        <MessageViewModal message={{ ...MSG, senderId: null, senderName: 'Deleted user' }} onClose={vi.fn()} onReply={vi.fn()} />
+      </PrimeReactProvider>,
+    );
+    expect(screen.getByText('Deleted user')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /reply/i })).not.toBeInTheDocument();
+  });
 });

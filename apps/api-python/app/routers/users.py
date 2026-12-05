@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.security import HTTPBearer
-from sqlalchemy import or_
+from sqlalchemy import or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
@@ -185,13 +185,9 @@ def delete_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    # Messages keep a RESTRICT foreign key to users, so a user with messages can't be deleted
-    has_messages = session.exec(
-        select(Message.id).where(or_(Message.sender_id == id, Message.recipient_id == id)).limit(1)
-    ).first()
-    if has_messages is not None:
-        raise HTTPException(status_code=409, detail="User has messages")
-
+    # The other party keeps the conversation; the deleted user's side shows as a deleted user
+    session.execute(update(Message).where(Message.sender_id == id).values(sender_id=None))
+    session.execute(update(Message).where(Message.recipient_id == id).values(recipient_id=None))
     out = _user_out(user)
     session.delete(user)
     session.commit()

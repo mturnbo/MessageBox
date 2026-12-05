@@ -1,5 +1,6 @@
 // User Controller
 import Message from '#models/message.model.js';
+import sequelize from '#config/database.js';
 import User from '#models/user.model.js';
 import { Op } from "sequelize";
 import { QUERIES } from "#config/constants.js";
@@ -124,14 +125,12 @@ const UserController = {
     try {
       const user = await User.findByPk(id);
       if (user) {
-        // Messages keep a RESTRICT foreign key to users, so a user with messages can't be deleted
-        const messageCount = await Message.count({
-          where: { [Op.or]: [{ senderId: user.id }, { recipientId: user.id }] },
+        // The other party keeps the conversation; the deleted user's side shows as a deleted user
+        await sequelize.transaction(async (transaction) => {
+          await Message.update({ senderId: null }, { where: { senderId: user.id }, transaction });
+          await Message.update({ recipientId: null }, { where: { recipientId: user.id }, transaction });
+          await user.destroy({ transaction });
         });
-        if (messageCount > 0) {
-          return sendError(res, 409, 'User has messages');
-        }
-        await user.destroy();
         res.status(200).json(user);
       } else {
         sendError(res, 404, 'User not found');

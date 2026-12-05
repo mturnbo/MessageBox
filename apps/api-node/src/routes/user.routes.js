@@ -196,8 +196,6 @@ router.post('/update/', authMiddleware, requireOwnership((req) => req.body.id), 
  *         $ref: '#/components/responses/Unauthorized'
  *       404:
  *         $ref: '#/components/responses/NotFound'
- *       409:
- *         description: User has sent or received messages
  *       429:
  *         description: Rate limit exceeded
  */

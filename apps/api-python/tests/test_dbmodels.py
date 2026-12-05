@@ -258,7 +258,8 @@ def test_message_filter_by_recipient(session, two_users):
 
 
 @pytest.mark.parametrize("column", ["sender_id", "recipient_id"])
-def test_message_user_foreign_keys_restrict_delete(column):
+def test_message_user_foreign_keys_set_null_on_delete(column):
     (fk,) = Message.__table__.c[column].foreign_keys
     assert fk.target_fullname == "users.id"
-    assert fk.ondelete == "RESTRICT"
+    assert fk.ondelete == "SET NULL"
+    assert Message.__table__.c[column].nullable

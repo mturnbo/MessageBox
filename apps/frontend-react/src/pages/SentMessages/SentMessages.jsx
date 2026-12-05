@@ -5,6 +5,7 @@ import { useAuth } from '../../AuthContext.jsx';
 import { useNotifications } from '../../context/NotificationContext.jsx';
 import * as messageService from '../../services/messageService.js';
 import * as userService from '../../services/userService.js';
+import { DELETED_USER } from '../../models/message.js';
 import MessageViewModal from '../../components/MessageViewModal/MessageViewModal.jsx';
 
 const PAGE_SIZE = 10;
@@ -22,7 +23,7 @@ export default function SentMessages({ onStartReply }) {
   const userCache = useRef(new Map());
 
   const enrichMessages = useCallback(async (msgs) => {
-    const uniqueIds = [...new Set(msgs.map((m) => m.recipientId))];
+    const uniqueIds = [...new Set(msgs.map((m) => m.recipientId))].filter((id) => id !== null);
     const toFetch = uniqueIds.filter((id) => !userCache.current.has(id));
     await Promise.all(
       toFetch.map((id) =>
@@ -34,7 +35,7 @@ export default function SentMessages({ onStartReply }) {
     );
     return msgs.map((m) => ({
       ...m,
-      recipientName: userCache.current.get(m.recipientId) ?? `User ${m.recipientId}`,
+      recipientName: m.recipientId === null ? DELETED_USER : (userCache.current.get(m.recipientId) ?? `User ${m.recipientId}`),
     }));
   }, []);
 

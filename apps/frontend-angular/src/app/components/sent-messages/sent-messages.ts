@@ -13,7 +13,7 @@ import { MessageService } from '../../core/services/message.service';
 import { AuthService } from '../../core/services/auth.service';
 import { UserService } from '../../core/services/user.service';
 import { NotificationService } from '../../core/services/notification.service';
-import { Message } from '../../models/message.model';
+import { Message, userLabel } from '../../models/message.model';
 import { MessageViewModalComponent } from '../message-view-modal/message-view-modal';
 
 @Component({
@@ -78,7 +78,7 @@ export class SentMessagesComponent implements OnInit, OnDestroy {
         this.messages.set(
           page.messages.map((m) => ({
             ...m,
-            recipientName: m.recipientName ?? `User #${m.recipientId}`,
+            recipientName: userLabel(m.recipientId, m.recipientName),
           })),
         );
         this.totalRecords.set(page.total);
