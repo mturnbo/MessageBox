@@ -299,8 +299,7 @@ Check API and database status. No authentication required.
 ```json
 {
   "status": "UP",
-  "database": "Connected",
-  "pool": { "size": 5, "available": 4, "waiting": 0 }
+  "database": "Connected"
 }
 ```
 
