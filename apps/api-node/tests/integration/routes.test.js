@@ -99,12 +99,15 @@ describe('API routes end to end', () => {
       expect(res.body.body).toBe('Private');
     });
 
-    it('forbids a user who is not a party to the message', async () => {
+    it('answers a non-party with the same 404 as a missing message', async () => {
       const res = await request(app).get(`/v1/messages/${PARENT_ID}`).set(authHeader(carol));
+      const missing = await request(app).get('/v1/messages/999').set(authHeader(carol));
 
-      expect(res.status).toBe(403);
-      expect(res.body.error.message).toBe('Forbidden');
+      expect(res.status).toBe(404);
+      expect(res.body.error.message).toBe('Message not found');
       expect(res.text).not.toContain('Private');
+      expect(missing.status).toBe(404);
+      expect(missing.body.error.message).toBe(res.body.error.message);
     });
   });
 
@@ -118,10 +121,11 @@ describe('API routes end to end', () => {
       expect(res.body.messages[0]).toMatchObject({ id: PARENT_ID, replyTo: null });
     });
 
-    it('forbids a user who is not a party to the message', async () => {
+    it('answers a non-party with 404', async () => {
       const res = await request(app).get(`/v1/messages/${PARENT_ID}/thread`).set(authHeader(carol));
 
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(404);
+      expect(res.body.error.message).toBe('Message not found');
       expect(res.text).not.toContain('Private');
     });
   });
@@ -185,7 +189,7 @@ describe('API routes end to end', () => {
 
       const res = await request(app).get(`/v1/messages/${PARENT_ID}/thread`).set(authHeader(carol));
 
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(404);
       expect(res.text).not.toContain('Private');
     });
   });
@@ -243,6 +247,16 @@ describe('API routes end to end', () => {
       sinon.assert.calledOnce(save);
     });
 
+    it('answers a non-party marking a message read with 404', async () => {
+      const save = sandbox.stub(parent, 'save').resolves(parent);
+
+      const res = await request(app).post('/v1/messages/read').set(authHeader(carol)).send({ id: PARENT_ID });
+
+      expect(res.status).toBe(404);
+      expect(res.body.error.message).toBe('Message not found');
+      sinon.assert.notCalled(save);
+    });
+
     it('forbids deleting on behalf of another user', async () => {
       const save = sandbox.stub(parent, 'save').resolves(parent);
 
@@ -252,6 +266,19 @@ describe('API routes end to end', () => {
         .send({ id: PARENT_ID, deletedBy: bob.id });
 
       expect(res.status).toBe(403);
+      sinon.assert.notCalled(save);
+    });
+
+    it('answers a non-party deleting a message with 404', async () => {
+      const save = sandbox.stub(parent, 'save').resolves(parent);
+
+      const res = await request(app)
+        .post('/v1/messages/delete')
+        .set(authHeader(carol))
+        .send({ id: PARENT_ID, deletedBy: carol.id });
+
+      expect(res.status).toBe(404);
+      expect(res.body.error.message).toBe('Message not found');
       sinon.assert.notCalled(save);
     });
   });

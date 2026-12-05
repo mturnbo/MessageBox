@@ -295,11 +295,9 @@ const MessageController = {
     const id = req.params.id;
     try {
       const message = await Message.findByPk(id);
-      if (!message) {
+      // 404 rather than 403 so non-participants can't probe which message ids exist
+      if (!message || (req.user.id !== message.senderId && req.user.id !== message.recipientId)) {
         return sendError(res, 404, 'Message not found');
-      }
-      if (req.user.id !== message.senderId && req.user.id !== message.recipientId) {
-        return sendError(res, 403, 'Forbidden');
       }
       return res.status(200).json(message);
     } catch (error) {
@@ -317,11 +315,9 @@ const MessageController = {
     try {
       const message = await Message.findByPk(messageId);
 
-      if (!message) {
+      // 404 rather than 403 so non-participants can't probe which message ids exist
+      if (!message || (req.user.id !== message.senderId && req.user.id !== message.recipientId)) {
         return sendError(res, 404, 'Message not found');
-      }
-      if (req.user.id !== message.senderId && req.user.id !== message.recipientId) {
-        return sendError(res, 403, 'Forbidden');
       }
 
       const thread = await findThreadForMessage(messageId);
@@ -368,9 +364,11 @@ const MessageController = {
     const id = req.body.id;
     try {
       const message = await Message.findByPk(id);
-      if (!message) {
+      // 404 rather than 403 so non-participants can't probe which message ids exist
+      if (!message || (req.user.id !== message.senderId && req.user.id !== message.recipientId)) {
         return sendError(res, 404, 'Message not found');
       }
+      // The sender already knows the message exists, but only the recipient can mark it read
       if (req.user.id !== message.recipientId) {
         return sendError(res, 403, 'Forbidden');
       }
@@ -391,8 +389,9 @@ const MessageController = {
     try {
       const message = await Message.findByPk(id);
       if (message) {
+        // 404 rather than 403 so non-participants can't probe which message ids exist
         if (req.body.deletedBy !== message.senderId && req.body.deletedBy !== message.recipientId) {
-          return sendError(res, 403, 'Not a party to this message');
+          return sendError(res, 404, 'Message not found');
         }
 
         // A message sent to yourself is deleted on both sides, with one save

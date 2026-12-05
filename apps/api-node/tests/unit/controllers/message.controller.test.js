@@ -238,7 +238,7 @@ describe('MessageController', () => {
       expect(res.json).toHaveBeenCalledWith({ error: { message: 'Message not found' } });
     });
 
-    it('should return 403 when the authenticated user is neither the sender nor the recipient', async () => {
+    it('should return 404 when the authenticated user is neither the sender nor the recipient', async () => {
       const mockMessage = { id: 1, subject: 'Test', body: 'Test body', senderId: 100, recipientId: 200 };
       req.params.id = '1';
       req.user = { id: 300 };
@@ -247,8 +247,8 @@ describe('MessageController', () => {
 
       await MessageController.getMessageById(req, res);
 
-      expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: { message: 'Forbidden' } });
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({ error: { message: 'Message not found' } });
     });
 
     it('should handle errors when fetching message', async () => {
@@ -578,7 +578,7 @@ describe('MessageController', () => {
       expect(res.json).toHaveBeenCalledWith({ thread: null, messages: [{ ...fields, replyTo: null }] });
     });
 
-    it('should return 403 when the authenticated user is neither the sender nor the recipient', async () => {
+    it('should return 404 when the authenticated user is neither the sender nor the recipient', async () => {
       req.params.id = '10';
       req.user = { id: 999 };
       const message = { id: 10, body: 'hello', senderId: 100, recipientId: 200 };
@@ -587,8 +587,8 @@ describe('MessageController', () => {
 
       await MessageController.getThreadByMessageId(req, res);
 
-      expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: { message: 'Forbidden' } });
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({ error: { message: 'Message not found' } });
     });
   });
 
@@ -706,7 +706,7 @@ describe('MessageController', () => {
       expect(res.json).toHaveBeenCalledWith({ error: { message: 'Message not found' } });
     });
 
-    it('should return 403 when the authenticated user is neither the sender nor the recipient', async () => {
+    it('should return 404 when the authenticated user is neither the sender nor the recipient', async () => {
       const mockMessage = {
         id: 1,
         senderId: 100,
@@ -723,8 +723,8 @@ describe('MessageController', () => {
       await MessageController.readMessage(req, res);
 
       expect(mockMessage.save).not.toHaveBeenCalled();
-      expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: { message: 'Forbidden' } });
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({ error: { message: 'Message not found' } });
     });
 
     it('should return 403 and not mark read when the authenticated user is the sender', async () => {
@@ -875,7 +875,7 @@ describe('MessageController', () => {
       expect(res.json).toHaveBeenCalledWith({ error: { message: 'Message not found' } });
     });
 
-    it('should return 403 when deletedBy is neither the sender nor the recipient', async () => {
+    it('should return 404 when deletedBy is neither the sender nor the recipient', async () => {
       const mockMessage = {
         id: 1,
         senderId: 100,
@@ -891,8 +891,8 @@ describe('MessageController', () => {
       await MessageController.deleteMessage(req, res);
 
       expect(mockMessage.save).not.toHaveBeenCalled();
-      expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: { message: 'Not a party to this message' } });
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({ error: { message: 'Message not found' } });
     });
 
     it('should delete a self-addressed message on both sides with a single save', async () => {
