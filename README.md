@@ -6,12 +6,18 @@ A full-stack messaging application with two interchangeable API backends, two fr
 
 ```
 MessageBox/
+├── .github/
+│   ├── workflows/             # CI per app, CodeQL and dependency review
+│   └── dependabot.yml
 ├── apps/
-│   ├── api-node/          # Express.js REST API (Node 22+)
-│   ├── api-python/        # FastAPI REST API (Python 3.13+)
-│   ├── frontend-angular/  # Angular 21 frontend
-│   └── frontend-react/    # React frontend
-└── ecosystem.config.cjs   # PM2 process config
+│   ├── api-go/                # Go API (in progress: config, database and models only)
+│   ├── api-node/              # Express.js REST API (Node 22+)
+│   ├── api-python/            # FastAPI REST API (Python 3.13+)
+│   ├── frontend-angular/      # Angular 21 frontend
+│   ├── frontend-react/        # React 19 + Vite frontend
+│   └── ecosystem.config.js    # PM2 process config
+├── .pre-commit-config.yaml    # Pre-commit hooks
+└── AGENTS.md                  # Project guidelines for coding agents
 ```
 
 Both APIs implement the same endpoints against the same MySQL schema and are interchangeable as backends. The Node API runs on **port 3000** by default; the Python API runs on **port 3000** in production (8000 in dev).
@@ -26,7 +32,7 @@ Both APIs require a MySQL database. Configure the connection via environment var
 
 ```bash
 npm install -g pm2
-pm2 start ecosystem.config.cjs
+pm2 start apps/ecosystem.config.js
 ```
 
 ### Running individually
