@@ -236,5 +236,60 @@ describe('InboxComponent', () => {
       expect(component.messages().length).toBe(1);
       expect(component.messages()[0].id).toBe(2);
     });
+
+    it('should go back a page and reload after archiving the last message on a later page', async () => {
+      await createComponent();
+      setupDefaultSpies([mockMessages[0]]);
+      vi.spyOn(messageService, 'archiveMessage').mockReturnValue(of({ status: 'ok' }));
+      component.page.set(2);
+
+      fixture.detectChanges();
+      await flushAsync();
+      const getInbox = vi.mocked(messageService.getInbox);
+      getInbox.mockClear();
+      getInbox.mockReturnValue(
+        of({ messages: [mockMessages[1]], total: 11, unreadTotal: 0, page: 1, limit: 10 }),
+      );
+
+      component.archiveMessage(mockMessages[0], new MouseEvent('click'));
+
+      expect(component.page()).toBe(1);
+      expect(getInbox).toHaveBeenCalledWith(1, 1, component.pageSize);
+      expect(component.messages().map((m) => m.id)).toEqual([2]);
+    });
+
+    it('should stay on page 1 when archiving its last message', async () => {
+      await createComponent();
+      setupDefaultSpies([mockMessages[0]]);
+      vi.spyOn(messageService, 'archiveMessage').mockReturnValue(of({ status: 'ok' }));
+
+      fixture.detectChanges();
+      await flushAsync();
+      const getInbox = vi.mocked(messageService.getInbox);
+      getInbox.mockClear();
+
+      component.archiveMessage(mockMessages[0], new MouseEvent('click'));
+
+      expect(component.page()).toBe(1);
+      expect(getInbox).not.toHaveBeenCalled();
+      expect(component.messages()).toEqual([]);
+    });
+
+    it('should not reload when messages remain on the page', async () => {
+      await createComponent();
+      setupDefaultSpies();
+      vi.spyOn(messageService, 'archiveMessage').mockReturnValue(of({ status: 'ok' }));
+      component.page.set(2);
+
+      fixture.detectChanges();
+      await flushAsync();
+      const getInbox = vi.mocked(messageService.getInbox);
+      getInbox.mockClear();
+
+      component.archiveMessage(mockMessages[0], new MouseEvent('click'));
+
+      expect(component.page()).toBe(2);
+      expect(getInbox).not.toHaveBeenCalled();
+    });
   });
 });
