@@ -98,6 +98,49 @@ describe('Inbox', () => {
     expect(screen.queryByText('Hello')).not.toBeInTheDocument();
   });
 
+  describe('archiving the last message on a page', () => {
+    const pageOne = Array.from({ length: 10 }, (_, i) => ({
+      id: 100 + i, senderId: 10, recipientId: 1, subject: `Page one ${i}`, body: 'b', sentAt: new Date().toISOString(), readAt: new Date().toISOString(),
+    }));
+    const lastOnPageTwo = { id: 200, senderId: 10, recipientId: 1, subject: 'Only on page two', body: 'b', sentAt: new Date().toISOString(), readAt: new Date().toISOString() };
+
+    beforeEach(() => {
+      vi.mocked(messageService.archiveMessage).mockResolvedValue({});
+      vi.mocked(messageService.getInbox).mockImplementation(async (_userId, page) => (
+        page === 2
+          ? { messages: [lastOnPageTwo], total: 11, page: 2, limit: 10 }
+          : { messages: pageOne, total: 10, page: 1, limit: 10 }
+      ));
+    });
+
+    it('goes back to the previous page and reloads it', async () => {
+      vi.mocked(messageService.getInbox).mockResolvedValueOnce({ messages: pageOne, total: 11, page: 1, limit: 10 });
+      renderInbox();
+      await waitFor(() => screen.getByText('Page one 0'));
+
+      await userEvent.click(screen.getByLabelText('Page 2'));
+      await waitFor(() => screen.getByText('Only on page two'));
+
+      await userEvent.click(screen.getByLabelText('Archive'));
+
+      await waitFor(() => expect(screen.getByText('Page one 0')).toBeInTheDocument());
+      expect(messageService.getInbox).toHaveBeenLastCalledWith(1, 1, 10);
+      expect(screen.queryByText(/inbox is empty/i)).not.toBeInTheDocument();
+    });
+
+    it('stays on page 1 and shows the empty state when its last message is archived', async () => {
+      vi.mocked(messageService.getInbox).mockResolvedValue({ messages: [lastOnPageTwo], total: 1, page: 1, limit: 10 });
+      renderInbox();
+      await waitFor(() => screen.getByText('Only on page two'));
+      vi.mocked(messageService.getInbox).mockClear();
+
+      await userEvent.click(screen.getByLabelText('Archive'));
+
+      await waitFor(() => expect(screen.getByText(/inbox is empty/i)).toBeInTheDocument());
+      expect(messageService.getInbox).not.toHaveBeenCalled();
+    });
+  });
+
   it('labels a message from a deleted user without looking them up', async () => {
     vi.mocked(messageService.getInbox).mockResolvedValue({
       messages: [{ id: 3, senderId: null, recipientId: 1, subject: 'Orphan', body: 'Hi', sentAt: new Date().toISOString(), readAt: null }],
