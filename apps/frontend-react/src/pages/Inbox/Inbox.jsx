@@ -84,9 +84,16 @@ export default function Inbox({ onStartReply }) {
     e.stopPropagation();
     try {
       await messageService.archiveMessage(msg.id, user.userId);
-      setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+      const remaining = messages.filter((m) => m.id !== msg.id);
+      setMessages(remaining);
       setTotal((prev) => prev - 1);
       if (!msg.readAt) setInboxUnread((prev) => Math.max(0, prev - 1));
+      // Archiving the last message on a later page would leave it empty, so show the previous page
+      if (remaining.length === 0 && first > 0) {
+        const previousFirst = first - PAGE_SIZE;
+        setFirst(previousFirst);
+        loadPage(previousFirst);
+      }
     } catch {
       // Archive failed — leave message in list
     }
