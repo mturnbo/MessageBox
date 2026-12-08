@@ -140,6 +140,11 @@ export class InboxComponent implements OnInit, OnDestroy {
         next: () => {
           this.messages.update((msgs) => msgs.filter((m) => m.id !== message.id));
           this.totalRecords.update((t) => t - 1);
+          // Archiving the last message on a later page would leave it empty, so show the previous page
+          if (this.messages().length === 0 && this.page() > 1) {
+            this.page.update((p) => p - 1);
+            this.loadMessages();
+          }
           this.primeMessageService.add({
             severity: 'success',
             summary: 'Archived',
