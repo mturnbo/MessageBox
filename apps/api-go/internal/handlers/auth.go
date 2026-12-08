@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"messagebox-api-go/internal/apierror"
 	"net/http"
 	"os"
 	"time"
@@ -22,7 +23,7 @@ type loginRequest struct {
 func Login(c *gin.Context) {
 	var req loginRequest
 	if err := c.ShouldBindJSON(&req); err != nil || (req.Username == "" && req.Email == "") {
-		c.JSON(http.StatusBadRequest, gin.H{"message": "username or email, and password are required"})
+		apierror.Send(c, http.StatusBadRequest, "username or email, and password are required")
 		return
 	}
 
@@ -34,12 +35,12 @@ func Login(c *gin.Context) {
 		q = q.Where("email = ?", req.Email)
 	}
 	if err := q.First(&user).Error; err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"message": "Invalid credentials"})
+		apierror.Send(c, http.StatusUnauthorized, "Invalid credentials")
 		return
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"message": "Invalid credentials"})
+		apierror.Send(c, http.StatusUnauthorized, "Invalid credentials")
 		return
 	}
 
@@ -48,12 +49,12 @@ func Login(c *gin.Context) {
 	secret := os.Getenv("JWT_SECRET")
 	accessToken, err := middleware.CreateAccessToken(user.Username, secret, os.Getenv("JWT_EXPIRATION_TIME"))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"message": "Failed to create token"})
+		apierror.Send(c, http.StatusInternalServerError, "Failed to create token")
 		return
 	}
 	refreshToken, err := middleware.CreateRefreshToken(user.Username, secret, os.Getenv("JWT_REFRESH_EXPIRATION_TIME"))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"message": "Failed to create token"})
+		apierror.Send(c, http.StatusInternalServerError, "Failed to create token")
 		return
 	}
 
@@ -71,19 +72,19 @@ type refreshRequest struct {
 func RefreshToken(c *gin.Context) {
 	var req refreshRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": "refreshToken is required"})
+		apierror.Send(c, http.StatusBadRequest, "refreshToken is required")
 		return
 	}
 
 	claims, err := middleware.ParseToken(req.RefreshToken, os.Getenv("JWT_SECRET"))
 	if err != nil || claims.Type != "refresh" {
-		c.JSON(http.StatusUnauthorized, gin.H{"message": "Invalid refresh token"})
+		apierror.Send(c, http.StatusUnauthorized, "Invalid refresh token")
 		return
 	}
 
 	token, err := middleware.CreateAccessToken(claims.Username, os.Getenv("JWT_SECRET"), os.Getenv("JWT_EXPIRATION_TIME"))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"message": "Failed to create token"})
+		apierror.Send(c, http.StatusInternalServerError, "Failed to create token")
 		return
 	}
 

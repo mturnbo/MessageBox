@@ -18,6 +18,8 @@ func Connect(cfg *config.Config) error {
 	)
 	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Warn),
+		// Unique-key violations become gorm.ErrDuplicatedKey, so handlers can answer 409
+		TranslateError: true,
 	})
 	if err != nil {
 		return fmt.Errorf("database connection failed: %w", err)

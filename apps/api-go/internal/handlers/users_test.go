@@ -106,8 +106,8 @@ func TestCreateUser_ValidPayload_ReturnsUser(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	r.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body: %s", w.Code, w.Body.String())
 	}
 	var body map[string]any
 	json.NewDecoder(w.Body).Decode(&body)
@@ -119,7 +119,7 @@ func TestCreateUser_ValidPayload_ReturnsUser(t *testing.T) {
 	}
 }
 
-func TestCreateUser_DuplicateUsername_Returns400(t *testing.T) {
+func TestCreateUser_DuplicateUsername_Returns409(t *testing.T) {
 	seedUser(t, "duplicate")
 	r := newTestRouter()
 	r.POST("/v1/users/register", handlers.CreateUser)
@@ -130,8 +130,8 @@ func TestCreateUser_DuplicateUsername_Returns400(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	r.ServeHTTP(w, req)
 
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want 400", w.Code)
+	if w.Code != http.StatusConflict {
+		t.Errorf("status = %d, want 409", w.Code)
 	}
 }
 
@@ -151,7 +151,7 @@ func TestUpdateUser_ValidPayload_Returns200(t *testing.T) {
 	}
 }
 
-func TestDeleteUser_ExistingID_Returns204(t *testing.T) {
+func TestDeleteUser_ExistingID_ReturnsDeletedUser(t *testing.T) {
 	user := seedUser(t, "deleteme")
 	r := newTestRouter()
 	r.DELETE("/v1/users/delete/:id", handlers.DeleteUser)
@@ -160,8 +160,13 @@ func TestDeleteUser_ExistingID_Returns204(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodDelete, fmt.Sprintf("/v1/users/delete/%d", user.ID), nil)
 	r.ServeHTTP(w, req)
 
-	if w.Code != http.StatusNoContent {
-		t.Errorf("status = %d, want 204", w.Code)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	var body map[string]any
+	json.NewDecoder(w.Body).Decode(&body)
+	if body["username"] != "deleteme" {
+		t.Errorf("username = %v, want deleteme", body["username"])
 	}
 }
 
