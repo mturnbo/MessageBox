@@ -19,7 +19,8 @@ func (id *ID) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &text); err != nil {
 		text = string(data)
 	}
-	value, err := strconv.ParseUint(text, 10, 64)
+	// Bit size 0 is the size of uint, so an id too large for it is an error instead of wrapping
+	value, err := strconv.ParseUint(text, 10, 0)
 	if err != nil {
 		return &json.UnmarshalTypeError{Value: string(data), Type: reflect.TypeOf(uint(0))}
 	}

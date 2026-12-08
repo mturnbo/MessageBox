@@ -33,7 +33,7 @@ func TestIDAcceptsNumbersAndNumericStrings(t *testing.T) {
 }
 
 func TestIDRejectsNonIntegerValues(t *testing.T) {
-	for _, input := range []string{`""`, `"abc"`, `"5abc"`, `-1`, `"-1"`, `1.5`, `true`, `[5]`, `{}`} {
+	for _, input := range []string{`""`, `"abc"`, `"5abc"`, `-1`, `"-1"`, `1.5`, `true`, `[5]`, `{}`, `18446744073709551616`, `"18446744073709551616"`} {
 		var id ID
 		if err := json.Unmarshal([]byte(input), &id); err == nil {
 			t.Errorf("%s: got %d, want an error", input, id)

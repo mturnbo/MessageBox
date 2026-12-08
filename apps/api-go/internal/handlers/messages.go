@@ -53,7 +53,7 @@ func GetSent(c *gin.Context) {
 }
 
 func GetMessage(c *gin.Context) {
-	msgID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	msgID, err := strconv.ParseUint(c.Param("id"), 10, 0)
 	if err != nil {
 		apierror.Send(c, http.StatusBadRequest, "Invalid id")
 		return
@@ -66,7 +66,7 @@ func GetMessage(c *gin.Context) {
 }
 
 func GetThread(c *gin.Context) {
-	originID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	originID, err := strconv.ParseUint(c.Param("id"), 10, 0)
 	if err != nil {
 		apierror.Send(c, http.StatusBadRequest, "Invalid id")
 		return

@@ -37,7 +37,7 @@ func ParamID(name string) ClaimedID {
 }
 
 func parseID(text string) (uint, bool) {
-	value, err := strconv.ParseUint(text, 10, 64)
+	value, err := strconv.ParseUint(text, 10, 0)
 	if err != nil || value == 0 {
 		return 0, false
 	}
