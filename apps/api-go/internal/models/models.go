@@ -1,6 +1,31 @@
 package models
 
-import "time"
+import (
+	"encoding/json"
+	"reflect"
+	"strconv"
+	"time"
+)
+
+// ID is a user or message id in a request body. Like the Node and Python APIs it accepts
+// a JSON number (5) or a numeric string ("5"); null leaves it zero so binding:"required" fails
+type ID uint
+
+func (id *ID) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return nil
+	}
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		text = string(data)
+	}
+	value, err := strconv.ParseUint(text, 10, 64)
+	if err != nil {
+		return &json.UnmarshalTypeError{Value: string(data), Type: reflect.TypeOf(uint(0))}
+	}
+	*id = ID(value)
+	return nil
+}
 
 type User struct {
 	ID            uint       `gorm:"primaryKey;autoIncrement"           json:"id"`

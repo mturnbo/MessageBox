@@ -77,7 +77,7 @@ func TestGetSent_ReturnsSentMessages(t *testing.T) {
 
 func TestGetMessage_ExistingID_ReturnsMessage(t *testing.T) {
 	msg := seedMessage(t, 5, 6)
-	r := newTestRouter()
+	r := newTestRouterAs(msg.SenderID)
 	r.GET("/v1/messages/:id", handlers.GetMessage)
 
 	w := httptest.NewRecorder()
@@ -105,7 +105,7 @@ func TestGetMessage_NotFound_Returns404(t *testing.T) {
 
 func TestCreateMessage_ValidPayload_ReturnsMessage(t *testing.T) {
 	newTestDB(t)
-	r := newTestRouter()
+	r := newTestRouterAs(1)
 	r.POST("/v1/messages/post", handlers.CreateMessage)
 
 	payload := `{"senderId":1,"recipientId":2,"subject":"Hello","body":"World","clientMessageId":"unique-id-1"}`
@@ -126,7 +126,7 @@ func TestCreateMessage_ValidPayload_ReturnsMessage(t *testing.T) {
 
 func TestCreateMessage_DuplicateClientID_ReturnsIdempotencyReplayed(t *testing.T) {
 	newTestDB(t)
-	r := newTestRouter()
+	r := newTestRouterAs(1)
 	r.POST("/v1/messages/post", handlers.CreateMessage)
 
 	payload := `{"senderId":1,"recipientId":2,"body":"First","clientMessageId":"idempotent-key-99"}`
@@ -155,7 +155,7 @@ func TestCreateMessage_DuplicateClientID_ReturnsIdempotencyReplayed(t *testing.T
 
 func TestReplyToMessage_ValidPayload_CreatesThreadLink(t *testing.T) {
 	msg := seedMessage(t, 7, 8)
-	r := newTestRouter()
+	r := newTestRouterAs(8)
 	r.POST("/v1/messages/reply", handlers.ReplyToMessage)
 
 	payload := fmt.Sprintf(
@@ -179,7 +179,7 @@ func TestReplyToMessage_ValidPayload_CreatesThreadLink(t *testing.T) {
 
 func TestReplyToMessage_OriginalNotFound_Returns404(t *testing.T) {
 	newTestDB(t)
-	r := newTestRouter()
+	r := newTestRouterAs(1)
 	r.POST("/v1/messages/reply", handlers.ReplyToMessage)
 
 	payload := `{"replyToId":99999,"senderId":1,"recipientId":2,"body":"Reply"}`
@@ -195,7 +195,7 @@ func TestReplyToMessage_OriginalNotFound_Returns404(t *testing.T) {
 
 func TestGetThread_AfterReply_ReturnsAllMessages(t *testing.T) {
 	original := seedMessage(t, 9, 10)
-	r := newTestRouter()
+	r := newTestRouterAs(10)
 	r.POST("/v1/messages/reply", handlers.ReplyToMessage)
 	r.GET("/v1/messages/:id/thread", handlers.GetThread)
 
@@ -229,7 +229,7 @@ func TestGetThread_AfterReply_ReturnsAllMessages(t *testing.T) {
 
 func TestReadMessage_SetsReadAt(t *testing.T) {
 	msg := seedMessage(t, 11, 12)
-	r := newTestRouter()
+	r := newTestRouterAs(msg.RecipientID)
 	r.POST("/v1/messages/read", handlers.ReadMessage)
 
 	payload := fmt.Sprintf(`{"id":%d}`, msg.ID)
@@ -245,7 +245,7 @@ func TestReadMessage_SetsReadAt(t *testing.T) {
 
 func TestDeleteMessage_SoftDeletesBySender(t *testing.T) {
 	msg := seedMessage(t, 13, 14)
-	r := newTestRouter()
+	r := newTestRouterAs(msg.SenderID)
 	r.POST("/v1/messages/delete", handlers.DeleteMessage)
 
 	payload := fmt.Sprintf(`{"id":%d,"deletedBy":%d}`, msg.ID, msg.SenderID)

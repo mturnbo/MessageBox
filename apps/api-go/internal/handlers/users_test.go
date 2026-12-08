@@ -137,7 +137,7 @@ func TestCreateUser_DuplicateUsername_Returns409(t *testing.T) {
 
 func TestUpdateUser_ValidPayload_Returns200(t *testing.T) {
 	user := seedUser(t, "updateme")
-	r := newTestRouter()
+	r := newTestRouterAs(user.ID)
 	r.POST("/v1/users/update", handlers.UpdateUser)
 
 	payload := fmt.Sprintf(`{"id":%d,"userUpdate":{"firstName":"Updated"}}`, user.ID)

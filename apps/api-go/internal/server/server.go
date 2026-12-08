@@ -51,12 +51,13 @@ func New(cfg *config.Config) *gin.Engine {
 	users.GET("/:id", handlers.GetUser)
 	users.POST("/register", handlers.CreateUser)
 	users.POST("/update", handlers.UpdateUser)
-	users.DELETE("/delete/:id", handlers.DeleteUser)
+	users.DELETE("/delete/:id", middleware.RequireOwnership(middleware.ParamID("id")), handlers.DeleteUser)
 
-	// Named sub-paths must be registered before /:id wildcards
+	// Ids in query strings and paths are checked here; ids in bodies are checked by the handler
+	// against the value it binds. Named sub-paths must be registered before /:id wildcards
 	msgs := v1.Group("/messages", middleware.RequireAuth())
-	msgs.GET("/inbox", handlers.GetInbox)
-	msgs.GET("/sent", handlers.GetSent)
+	msgs.GET("/inbox", middleware.RequireOwnership(middleware.QueryID("recipientId")), handlers.GetInbox)
+	msgs.GET("/sent", middleware.RequireOwnership(middleware.QueryID("senderId")), handlers.GetSent)
 	msgs.GET("/:id/thread", handlers.GetThread)
 	msgs.GET("/:id", handlers.GetMessage)
 	msgs.POST("/post", handlers.CreateMessage)

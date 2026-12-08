@@ -7,6 +7,7 @@ import (
 
 	"messagebox-api-go/internal/apierror"
 	"messagebox-api-go/internal/database"
+	"messagebox-api-go/internal/middleware"
 	"messagebox-api-go/internal/models"
 
 	"github.com/gin-gonic/gin"
@@ -57,9 +58,8 @@ func GetMessage(c *gin.Context) {
 		apierror.Send(c, http.StatusBadRequest, "Invalid id")
 		return
 	}
-	var msg models.Message
-	if err := database.DB.First(&msg, "id = ?", msgID).Error; err != nil {
-		apierror.Send(c, http.StatusNotFound, "Message not found")
+	msg, found := findPartyMessage(c, uint(msgID))
+	if !found {
 		return
 	}
 	c.JSON(http.StatusOK, msg)
@@ -69,6 +69,9 @@ func GetThread(c *gin.Context) {
 	originID, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil {
 		apierror.Send(c, http.StatusBadRequest, "Invalid id")
+		return
+	}
+	if _, found := findPartyMessage(c, uint(originID)); !found {
 		return
 	}
 	var thread models.Thread
@@ -91,18 +94,21 @@ func GetThread(c *gin.Context) {
 }
 
 type createMessageRequest struct {
-	SenderID        uint    `json:"senderId"        binding:"required"`
-	RecipientID     uint    `json:"recipientId"     binding:"required"`
-	Subject         *string `json:"subject"`
-	Body            *string `json:"body"`
-	SenderAddress   *string `json:"senderAddress"`
-	ClientMessageID *string `json:"clientMessageId"`
+	SenderID        models.ID `json:"senderId"        binding:"required"`
+	RecipientID     models.ID `json:"recipientId"     binding:"required"`
+	Subject         *string   `json:"subject"`
+	Body            *string   `json:"body"`
+	SenderAddress   *string   `json:"senderAddress"`
+	ClientMessageID *string   `json:"clientMessageId"`
 }
 
 func CreateMessage(c *gin.Context) {
 	var req createMessageRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		apierror.Validation(c, err)
+		return
+	}
+	if !requireCaller(c, req.SenderID) {
 		return
 	}
 
@@ -115,7 +121,7 @@ func CreateMessage(c *gin.Context) {
 	}
 
 	msg := models.Message{
-		SenderID: req.SenderID, RecipientID: req.RecipientID,
+		SenderID: uint(req.SenderID), RecipientID: uint(req.RecipientID),
 		Subject: req.Subject, Body: req.Body,
 		SenderAddress: req.SenderAddress, ClientMessageID: &clientID,
 	}
@@ -127,13 +133,13 @@ func CreateMessage(c *gin.Context) {
 }
 
 type replyRequest struct {
-	ReplyToID       uint    `json:"replyToId"       binding:"required"`
-	SenderID        uint    `json:"senderId"        binding:"required"`
-	RecipientID     uint    `json:"recipientId"     binding:"required"`
-	Subject         *string `json:"subject"`
-	Body            *string `json:"body"`
-	SenderAddress   *string `json:"senderAddress"`
-	ClientMessageID *string `json:"clientMessageId"`
+	ReplyToID       models.ID `json:"replyToId"       binding:"required"`
+	SenderID        models.ID `json:"senderId"        binding:"required"`
+	RecipientID     models.ID `json:"recipientId"     binding:"required"`
+	Subject         *string   `json:"subject"`
+	Body            *string   `json:"body"`
+	SenderAddress   *string   `json:"senderAddress"`
+	ClientMessageID *string   `json:"clientMessageId"`
 }
 
 func ReplyToMessage(c *gin.Context) {
@@ -142,10 +148,12 @@ func ReplyToMessage(c *gin.Context) {
 		apierror.Validation(c, err)
 		return
 	}
+	if !requireCaller(c, req.SenderID) {
+		return
+	}
 
-	var original models.Message
-	if err := database.DB.First(&original, req.ReplyToID).Error; err != nil {
-		apierror.Send(c, http.StatusNotFound, "Original message not found")
+	replyToID := uint(req.ReplyToID)
+	if _, found := findPartyMessage(c, replyToID); !found {
 		return
 	}
 
@@ -158,7 +166,7 @@ func ReplyToMessage(c *gin.Context) {
 	}
 
 	msg := models.Message{
-		SenderID: req.SenderID, RecipientID: req.RecipientID,
+		SenderID: uint(req.SenderID), RecipientID: uint(req.RecipientID),
 		Subject: req.Subject, Body: req.Body,
 		SenderAddress: req.SenderAddress, ClientMessageID: &clientID,
 	}
@@ -168,27 +176,27 @@ func ReplyToMessage(c *gin.Context) {
 	}
 
 	var thread models.Thread
-	if err := database.DB.Where("origin_msg = ?", req.ReplyToID).First(&thread).Error; err != nil {
-		thread = models.Thread{OriginMsg: req.ReplyToID}
+	if err := database.DB.Where("origin_msg = ?", replyToID).First(&thread).Error; err != nil {
+		thread = models.Thread{OriginMsg: replyToID}
 		database.DB.Create(&thread)
 	}
 	database.DB.Create(&models.ThreadMessage{
 		ThreadID: thread.ID,
 		MsgID:    msg.ID,
-		ReplyTo:  req.ReplyToID,
+		ReplyTo:  replyToID,
 	})
 
 	c.JSON(http.StatusCreated, gin.H{
 		"message":             msg,
 		"threadId":            thread.ID,
-		"replyTo":             req.ReplyToID,
+		"replyTo":             replyToID,
 		"idempotencyReplayed": false,
 	})
 }
 
 type readMessageRequest struct {
-	ID            uint    `json:"id" binding:"required"`
-	ReaderAddress *string `json:"readerAddress"`
+	ID            models.ID `json:"id" binding:"required"`
+	ReaderAddress *string   `json:"readerAddress"`
 }
 
 func ReadMessage(c *gin.Context) {
@@ -197,9 +205,13 @@ func ReadMessage(c *gin.Context) {
 		apierror.Validation(c, err)
 		return
 	}
-	var msg models.Message
-	if err := database.DB.First(&msg, req.ID).Error; err != nil {
-		apierror.Send(c, http.StatusNotFound, "Message not found")
+	msg, found := findPartyMessage(c, uint(req.ID))
+	if !found {
+		return
+	}
+	// The sender already knows the message exists, but only the recipient can mark it read
+	if msg.RecipientID != callerID(c) {
+		apierror.Send(c, http.StatusForbidden, "Forbidden")
 		return
 	}
 	updates := map[string]any{"read_at": time.Now()}
@@ -211,8 +223,8 @@ func ReadMessage(c *gin.Context) {
 }
 
 type deleteMessageRequest struct {
-	ID        uint `json:"id"        binding:"required"`
-	DeletedBy uint `json:"deletedBy" binding:"required"`
+	ID        models.ID `json:"id"        binding:"required"`
+	DeletedBy models.ID `json:"deletedBy" binding:"required"`
 }
 
 func DeleteMessage(c *gin.Context) {
@@ -221,18 +233,50 @@ func DeleteMessage(c *gin.Context) {
 		apierror.Validation(c, err)
 		return
 	}
-	var msg models.Message
-	if err := database.DB.First(&msg, req.ID).Error; err != nil {
-		apierror.Send(c, http.StatusNotFound, "Message not found")
+	if !requireCaller(c, req.DeletedBy) {
 		return
 	}
-	now := time.Now()
-	if req.DeletedBy == msg.SenderID {
-		database.DB.Model(&msg).Update("deleted_by_sender", now)
-	} else {
-		database.DB.Model(&msg).Update("deleted_by_recipient", now)
+	msg, found := findPartyMessage(c, uint(req.ID))
+	if !found {
+		return
 	}
+	// A message sent to yourself is deleted on both sides, with one save
+	now := time.Now()
+	updates := map[string]any{}
+	if uint(req.DeletedBy) == msg.SenderID {
+		updates["deleted_by_sender"] = now
+	}
+	if uint(req.DeletedBy) == msg.RecipientID {
+		updates["deleted_by_recipient"] = now
+	}
+	database.DB.Model(&msg).Updates(updates)
 	c.JSON(http.StatusOK, msg)
+}
+
+func callerID(c *gin.Context) uint {
+	return c.GetUint(middleware.UserIDKey)
+}
+
+// requireCaller sends 403 unless the id bound from the body is the caller's, like Node requireOwnership.
+// It runs on the bound value, not a separate parse, because Go matches JSON keys case-insensitively.
+func requireCaller(c *gin.Context, id models.ID) bool {
+	if uint(id) != callerID(c) {
+		apierror.Send(c, http.StatusForbidden, "Forbidden")
+		return false
+	}
+	return true
+}
+
+// findPartyMessage loads a message the caller sent or received. Anyone else gets the same
+// 404 as for a missing id, so message ids can't be probed.
+func findPartyMessage(c *gin.Context, id uint) (models.Message, bool) {
+	var msg models.Message
+	err := database.DB.First(&msg, id).Error
+	if err != nil || (msg.SenderID != callerID(c) && msg.RecipientID != callerID(c)) {
+		apierror.Send(c, http.StatusNotFound, "Message not found")
+		return models.Message{}, false
+	}
+	return msg, true
 }
 
 func resolveClientID(bodyKey *string, header string) string {

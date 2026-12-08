@@ -38,3 +38,13 @@ func newTestRouter() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	return gin.New()
 }
+
+// newTestRouterAs sets the caller like RequireAuth does, for handlers that check who is asking
+func newTestRouterAs(userID uint) *gin.Engine {
+	r := newTestRouter()
+	r.Use(func(c *gin.Context) {
+		c.Set(middleware.UserIDKey, userID)
+		c.Next()
+	})
+	return r
+}
