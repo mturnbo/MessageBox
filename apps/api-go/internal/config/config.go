@@ -15,6 +15,8 @@ type Config struct {
 	JWTSecret            string
 	JWTExpirationTime    string
 	JWTRefreshExpiration string
+	JWTIssuer            string
+	JWTAudience          string
 	Origin               string
 }
 
@@ -46,6 +48,8 @@ func Load() (*Config, error) {
 		JWTSecret:            os.Getenv("JWT_SECRET"),
 		JWTExpirationTime:    os.Getenv("JWT_EXPIRATION_TIME"),
 		JWTRefreshExpiration: getEnv("JWT_REFRESH_EXPIRATION_TIME", "168h"),
+		JWTIssuer:            getEnv("JWT_ISSUER", "messagebox-api-go"),
+		JWTAudience:          getEnv("JWT_AUDIENCE", "messagebox"),
 		Origin:               os.Getenv("ORIGIN"),
 	}, nil
 }

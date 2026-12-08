@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"messagebox-api-go/internal/database"
+	"messagebox-api-go/internal/middleware"
 	"messagebox-api-go/internal/models"
 
 	"github.com/gin-gonic/gin"
@@ -26,6 +27,10 @@ func newTestDB(t *testing.T) *gorm.DB {
 		t.Fatalf("automigrate failed: %v", err)
 	}
 	database.DB = db
+	middleware.ConfigureTokens(middleware.TokenSettings{
+		Secret: "test-secret", Issuer: "messagebox-api-go", Audience: "messagebox",
+		AccessExpiration: "1h", RefreshExpiration: "168h",
+	})
 	return db
 }
 

@@ -69,3 +69,29 @@ func TestLoad_MissingRequired_ReturnsError(t *testing.T) {
 		t.Fatal("expected error for missing env vars, got nil")
 	}
 }
+
+func TestLoad_JWTIssuerAndAudienceDefaults(t *testing.T) {
+	defer setRequiredEnv()()
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if cfg.JWTIssuer != "messagebox-api-go" || cfg.JWTAudience != "messagebox" {
+		t.Errorf("issuer = %q, audience = %q", cfg.JWTIssuer, cfg.JWTAudience)
+	}
+}
+
+func TestLoad_JWTIssuerAndAudienceFromEnv(t *testing.T) {
+	defer setRequiredEnv()()
+	t.Setenv("JWT_ISSUER", "messagebox")
+	t.Setenv("JWT_AUDIENCE", "messagebox-clients")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if cfg.JWTIssuer != "messagebox" || cfg.JWTAudience != "messagebox-clients" {
+		t.Errorf("issuer = %q, audience = %q", cfg.JWTIssuer, cfg.JWTAudience)
+	}
+}

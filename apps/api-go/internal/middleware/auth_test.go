@@ -3,80 +3,111 @@ package middleware_test
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 
+	"messagebox-api-go/internal/database"
 	"messagebox-api-go/internal/middleware"
+	"messagebox-api-go/internal/models"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
 
-func setupAuthRouter() *gin.Engine {
+// setupAuth configures tokens and an in-memory database holding alice, and returns a router whose
+// /protected route echoes the user RequireAuth stored in the context
+func setupAuth(t *testing.T) (*gin.Engine, models.User) {
+	t.Helper()
+	middleware.ConfigureTokens(middleware.TokenSettings{
+		Secret: "test-secret", Issuer: "messagebox-api-go", Audience: "messagebox", AccessExpiration: "1h",
+	})
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	if err := db.AutoMigrate(&models.User{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	database.DB = db
+	user := models.User{Username: "alice", Email: "alice@example.com", PasswordHash: "hash", FirstName: "A", LastName: "B"}
+	db.Create(&user)
+
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.GET("/protected", middleware.RequireAuth(), func(c *gin.Context) {
-		username, _ := c.Get("username")
-		c.JSON(http.StatusOK, gin.H{"username": username})
+		c.JSON(http.StatusOK, gin.H{"id": c.GetUint(middleware.UserIDKey), "username": c.GetString(middleware.UsernameKey)})
 	})
-	return r
+	return r, user
 }
 
-func mintToken(t *testing.T, username, tokenType string) string {
+func get(r *gin.Engine, authorization string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest(http.MethodGet, "/protected", nil)
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	r.ServeHTTP(w, req)
+	return w
+}
+
+func expect401(t *testing.T, w *httptest.ResponseRecorder, message string) {
 	t.Helper()
-	secret := os.Getenv("JWT_SECRET")
-	if secret == "" {
-		secret = "test-secret"
-		os.Setenv("JWT_SECRET", secret)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", w.Code)
 	}
-	if tokenType == "refresh" {
-		tok, _ := middleware.CreateRefreshToken(username, secret, "168h")
-		return tok
+	want := `{"error":{"message":"` + message + `"}}`
+	if w.Body.String() != want {
+		t.Fatalf("body = %s, want %s", w.Body.String(), want)
 	}
-	tok, _ := middleware.CreateAccessToken(username, secret, "1h")
-	return tok
+}
+
+func TestRequireAuth_ValidToken_SetsTheUser(t *testing.T) {
+	r, user := setupAuth(t)
+	token, _ := middleware.CreateAccessToken(user)
+
+	w := get(r, "Bearer "+token)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body %s", w.Code, w.Body.String())
+	}
+	if w.Body.String() != `{"id":1,"username":"alice"}` {
+		t.Fatalf("body = %s", w.Body.String())
+	}
 }
 
 func TestRequireAuth_NoHeader_Returns401(t *testing.T) {
-	r := setupAuthRouter()
-	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodGet, "/protected", nil)
-	r.ServeHTTP(w, req)
-	if w.Code != http.StatusUnauthorized {
-		t.Errorf("status = %d, want 401", w.Code)
-	}
+	r, _ := setupAuth(t)
+	expect401(t, get(r, ""), "Access token required")
 }
 
-func TestRequireAuth_ValidToken_PassesThrough(t *testing.T) {
-	os.Setenv("JWT_SECRET", "test-secret")
-	r := setupAuthRouter()
-	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodGet, "/protected", nil)
-	req.Header.Set("Authorization", "Bearer "+mintToken(t, "alice", "access"))
-	r.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200", w.Code)
-	}
-}
-
-func TestRequireAuth_RefreshToken_Returns401(t *testing.T) {
-	os.Setenv("JWT_SECRET", "test-secret")
-	r := setupAuthRouter()
-	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodGet, "/protected", nil)
-	req.Header.Set("Authorization", "Bearer "+mintToken(t, "alice", "refresh"))
-	r.ServeHTTP(w, req)
-	if w.Code != http.StatusUnauthorized {
-		t.Errorf("status = %d, want 401 (refresh token should be rejected)", w.Code)
-	}
+func TestRequireAuth_NotBearer_Returns401(t *testing.T) {
+	r, _ := setupAuth(t)
+	expect401(t, get(r, "Basic abc"), "Access token required")
 }
 
 func TestRequireAuth_InvalidToken_Returns401(t *testing.T) {
-	r := setupAuthRouter()
-	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodGet, "/protected", nil)
-	req.Header.Set("Authorization", "Bearer not.a.real.token")
-	r.ServeHTTP(w, req)
-	if w.Code != http.StatusUnauthorized {
-		t.Errorf("status = %d, want 401", w.Code)
-	}
+	r, _ := setupAuth(t)
+	expect401(t, get(r, "Bearer not.a.real.token"), "Invalid or expired token")
+}
+
+func TestRequireAuth_RefreshToken_Returns401(t *testing.T) {
+	r, user := setupAuth(t)
+	token, _ := middleware.CreateRefreshToken(user)
+	expect401(t, get(r, "Bearer "+token), "Invalid or expired token")
+}
+
+func TestRequireAuth_DeletedUser_Returns401(t *testing.T) {
+	r, user := setupAuth(t)
+	token, _ := middleware.CreateAccessToken(user)
+	database.DB.Delete(&user)
+
+	expect401(t, get(r, "Bearer "+token), "Authenticated user not found")
+}
+
+func TestRequireAuth_PasswordChanged_Returns401(t *testing.T) {
+	r, user := setupAuth(t)
+	token, _ := middleware.CreateAccessToken(user)
+	database.DB.Model(&user).Update("password_hash", "new-hash")
+
+	expect401(t, get(r, "Bearer "+token), "Authenticated user not found")
 }
