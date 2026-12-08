@@ -1,10 +1,10 @@
 package handlers
 
 import (
-	"messagebox-api-go/internal/apierror"
 	"net/http"
 	"time"
 
+	"messagebox-api-go/internal/apierror"
 	"messagebox-api-go/internal/database"
 	"messagebox-api-go/internal/middleware"
 	"messagebox-api-go/internal/models"
@@ -13,27 +13,25 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+// Cost-12 bcrypt hash (the same one Node uses) compared against for unknown users, so they take as long as a wrong password
+const dummyPasswordHash = "$2b$12$Q5LeKKxjrqPEr8DEtozmfeDflxCMMRPT7kGQALi2/2PWBdDvBYbGm"
+
+// username may also be an email address, as in Node and Python
 type loginRequest struct {
 	Username string `json:"username"`
-	Email    string `json:"email"`
-	Password string `json:"password" binding:"required"`
+	Password string `json:"password"`
 }
 
 func Login(c *gin.Context) {
 	var req loginRequest
-	if err := c.ShouldBindJSON(&req); err != nil || (req.Username == "" && req.Email == "") {
-		apierror.Send(c, http.StatusBadRequest, "username or email, and password are required")
+	if err := c.ShouldBindJSON(&req); err != nil || req.Username == "" || req.Password == "" {
+		apierror.Send(c, http.StatusBadRequest, "username and password are required")
 		return
 	}
 
 	var user models.User
-	q := database.DB
-	if req.Username != "" {
-		q = q.Where("username = ?", req.Username)
-	} else {
-		q = q.Where("email = ?", req.Email)
-	}
-	if err := q.First(&user).Error; err != nil {
+	if err := database.DB.Where("username = ? OR email = ?", req.Username, req.Username).First(&user).Error; err != nil {
+		_ = bcrypt.CompareHashAndPassword([]byte(dummyPasswordHash), []byte(req.Password))
 		apierror.Send(c, http.StatusUnauthorized, "Invalid credentials")
 		return
 	}
@@ -43,7 +41,10 @@ func Login(c *gin.Context) {
 		return
 	}
 
-	database.DB.Model(&user).Update("last_login", time.Now())
+	if err := database.DB.Model(&user).Update("last_seen", time.Now()).Error; err != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
 
 	accessToken, err := middleware.CreateAccessToken(user)
 	if err != nil {
@@ -56,25 +57,18 @@ func Login(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"username":     user.Username,
-		"token":        accessToken,
-		"refreshToken": refreshToken,
-	})
-}
-
-type refreshRequest struct {
-	RefreshToken string `json:"refreshToken" binding:"required"`
+	setRefreshCookie(c, refreshToken)
+	c.JSON(http.StatusOK, gin.H{"username": user.Username, "token": accessToken})
 }
 
 func RefreshToken(c *gin.Context) {
-	var req refreshRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		apierror.Send(c, http.StatusBadRequest, "refreshToken is required")
+	refreshToken, err := c.Cookie(refreshCookieName)
+	if err != nil || refreshToken == "" {
+		apierror.Send(c, http.StatusUnauthorized, "Invalid refresh token")
 		return
 	}
 
-	claims, err := middleware.ParseToken(req.RefreshToken)
+	claims, err := middleware.ParseToken(refreshToken)
 	if err != nil || claims.Type != "refresh" {
 		apierror.Send(c, http.StatusUnauthorized, "Invalid refresh token")
 		return
@@ -92,4 +86,9 @@ func RefreshToken(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"token": token})
+}
+
+func Logout(c *gin.Context) {
+	clearRefreshCookie(c)
+	c.Status(http.StatusNoContent)
 }
