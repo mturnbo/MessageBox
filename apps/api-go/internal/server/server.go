@@ -14,6 +14,13 @@ import (
 // New builds the router with every route and middleware, so tests exercise the same wiring as main
 func New(cfg *config.Config) *gin.Engine {
 	apierror.UseJSONFieldNames()
+	middleware.ConfigureTokens(middleware.TokenSettings{
+		Secret:            cfg.JWTSecret,
+		Issuer:            cfg.JWTIssuer,
+		Audience:          cfg.JWTAudience,
+		AccessExpiration:  cfg.JWTExpirationTime,
+		RefreshExpiration: cfg.JWTRefreshExpiration,
+	})
 
 	r := gin.New()
 	r.Use(gin.Logger())

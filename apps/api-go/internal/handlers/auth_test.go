@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 
 	"messagebox-api-go/internal/handlers"
@@ -16,9 +15,6 @@ import (
 )
 
 func TestLogin_ValidCredentials_ReturnsTokens(t *testing.T) {
-	os.Setenv("JWT_SECRET", "test-secret")
-	os.Setenv("JWT_EXPIRATION_TIME", "1h")
-	os.Setenv("JWT_REFRESH_EXPIRATION_TIME", "168h")
 
 	db := newTestDB(t)
 	hash, _ := bcrypt.GenerateFromPassword([]byte("password123"), 10)
@@ -113,12 +109,12 @@ func TestLogin_MissingPassword_Returns400(t *testing.T) {
 }
 
 func TestRefreshToken_ValidToken_ReturnsNewAccessToken(t *testing.T) {
-	os.Setenv("JWT_SECRET", "test-secret")
-	os.Setenv("JWT_EXPIRATION_TIME", "1h")
 
-	refreshTok, _ := middleware.CreateRefreshToken("alice", "test-secret", "168h")
+	db := newTestDB(t)
+	user := models.User{Username: "alice", Email: "alice@example.com", PasswordHash: "hash", FirstName: "A", LastName: "B"}
+	db.Create(&user)
+	refreshTok, _ := middleware.CreateRefreshToken(user)
 
-	newTestDB(t)
 	r := newTestRouter()
 	r.POST("/v1/auth/refresh", handlers.RefreshToken)
 
@@ -139,11 +135,12 @@ func TestRefreshToken_ValidToken_ReturnsNewAccessToken(t *testing.T) {
 }
 
 func TestRefreshToken_AccessTokenAsRefresh_Returns401(t *testing.T) {
-	os.Setenv("JWT_SECRET", "test-secret")
 
-	accessTok, _ := middleware.CreateAccessToken("alice", "test-secret", "1h")
+	db := newTestDB(t)
+	user := models.User{Username: "alice", Email: "alice@example.com", PasswordHash: "hash", FirstName: "A", LastName: "B"}
+	db.Create(&user)
+	accessTok, _ := middleware.CreateAccessToken(user)
 
-	newTestDB(t)
 	r := newTestRouter()
 	r.POST("/v1/auth/refresh", handlers.RefreshToken)
 

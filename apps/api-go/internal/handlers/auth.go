@@ -3,7 +3,6 @@ package handlers
 import (
 	"messagebox-api-go/internal/apierror"
 	"net/http"
-	"os"
 	"time"
 
 	"messagebox-api-go/internal/database"
@@ -46,13 +45,12 @@ func Login(c *gin.Context) {
 
 	database.DB.Model(&user).Update("last_login", time.Now())
 
-	secret := os.Getenv("JWT_SECRET")
-	accessToken, err := middleware.CreateAccessToken(user.Username, secret, os.Getenv("JWT_EXPIRATION_TIME"))
+	accessToken, err := middleware.CreateAccessToken(user)
 	if err != nil {
 		apierror.Send(c, http.StatusInternalServerError, "Failed to create token")
 		return
 	}
-	refreshToken, err := middleware.CreateRefreshToken(user.Username, secret, os.Getenv("JWT_REFRESH_EXPIRATION_TIME"))
+	refreshToken, err := middleware.CreateRefreshToken(user)
 	if err != nil {
 		apierror.Send(c, http.StatusInternalServerError, "Failed to create token")
 		return
@@ -76,13 +74,18 @@ func RefreshToken(c *gin.Context) {
 		return
 	}
 
-	claims, err := middleware.ParseToken(req.RefreshToken, os.Getenv("JWT_SECRET"))
+	claims, err := middleware.ParseToken(req.RefreshToken)
 	if err != nil || claims.Type != "refresh" {
 		apierror.Send(c, http.StatusUnauthorized, "Invalid refresh token")
 		return
 	}
+	user := middleware.FindTokenUser(claims)
+	if user == nil {
+		apierror.Send(c, http.StatusUnauthorized, "Invalid refresh token")
+		return
+	}
 
-	token, err := middleware.CreateAccessToken(claims.Username, os.Getenv("JWT_SECRET"), os.Getenv("JWT_EXPIRATION_TIME"))
+	token, err := middleware.CreateAccessToken(*user)
 	if err != nil {
 		apierror.Send(c, http.StatusInternalServerError, "Failed to create token")
 		return

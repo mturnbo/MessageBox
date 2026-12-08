@@ -41,7 +41,10 @@ func newTestServer(t *testing.T) *testServer {
 	}
 	database.DB = db
 
-	cfg := &config.Config{JWTSecret: testSecret, JWTExpirationTime: "1h"}
+	cfg := &config.Config{
+		JWTSecret: testSecret, JWTExpirationTime: "1h", JWTRefreshExpiration: "168h",
+		JWTIssuer: "messagebox-api-go", JWTAudience: "messagebox",
+	}
 	return &testServer{t: t, db: db, router: server.New(cfg)}
 }
 
