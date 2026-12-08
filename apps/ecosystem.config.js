@@ -7,13 +7,13 @@ module.exports = {
       instances: 1,
       env: {
         NODE_ENV: 'development',
-        PORT: 3000,
+        SERVER_PORT: 3000,
         ORIGIN: 4000,
         JWT_REFRESH_EXPIRATION_TIME: '7d',
       },
       env_production: {
         NODE_ENV: 'production',
-        PORT: 3001,
+        SERVER_PORT: 3001,
       },
     },
     {
