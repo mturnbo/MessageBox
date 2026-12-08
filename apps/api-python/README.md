@@ -164,7 +164,9 @@ Rate limited with the stricter auth limit (`AUTH_RATE_LIMIT_MAX` per `AUTH_RATE_
 
 **Response `201`:** user object
 
-**Response `422`:** invalid email or password
+**Response `400`:** invalid email or password
+
+**Response `409`:** username or email already exists
 
 #### `POST /v1/users/update`
 
@@ -185,7 +187,9 @@ Update one or more fields on an existing user.
 
 **Response `200`:** user object
 
-**Response `422`:** invalid email or password
+**Response `400`:** invalid email or password
+
+**Response `409`:** username or email already exists
 
 #### `DELETE /v1/users/delete/{id}`
 

@@ -146,6 +146,10 @@ Create a new user.
 
 **Response `201`:** user object
 
+**Response `400`:** a field fails validation (for example, an invalid email)
+
+**Response `409`:** username or email already taken
+
 #### `POST /v1/users/update/`
 
 Update one or more fields on an existing user.
@@ -164,6 +168,8 @@ Update one or more fields on an existing user.
 `userUpdate` may contain any subset of: `username`, `email`, `password`, `firstName`, `lastName`, `deviceAddress`. A missing or non-object `userUpdate` returns `400`.
 
 **Response `200`:** `{ "status": "User updated", "user": { ...userObject } }`
+
+**Response `409`:** username or email already taken
 
 #### `DELETE /v1/users/delete/:id`
 

@@ -386,6 +386,20 @@ describe('UserController', () => {
       expect(res.json).toHaveBeenCalledWith({ error: { message: 'Email or username already taken' } });
     });
 
+    it('should return 400 with details when a field fails model validation', async () => {
+      req.body = { username: 'testuser', email: 'not-an-email', password: 'S3curePassword!' };
+      sandbox.stub(UserService, 'isEmailOrUsernameTaken').resolves(false);
+      // Run the model's real validators without touching the database
+      sandbox.stub(User, 'create').callsFake((fields) => User.build(fields).validate());
+
+      await UserController.createUser(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      const body = res.json.mock.calls[0][0];
+      expect(body.error.message).toBe('User not created');
+      expect(body.error.details).toEqual(expect.arrayContaining([expect.stringContaining('email')]));
+    });
+
     it('should still return 500 for other create errors', async () => {
       req.body = { username: 'testuser', email: 'testuser@email.com', password: 'S3curePassword!' };
       sandbox.stub(UserService, 'isEmailOrUsernameTaken').resolves(false);

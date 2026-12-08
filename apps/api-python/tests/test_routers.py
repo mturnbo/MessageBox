@@ -608,7 +608,7 @@ def test_get_all_users_offset_and_limit_bounds_accepted(client, session):
 def test_get_all_users_rejects_out_of_range_pagination(client, session, query):
     make_user(session)
     resp = client.get(f"/v1/users/?{query}", headers=auth_headers())
-    assert resp.status_code == 422
+    assert resp.status_code == 400
 
 
 # ── GET /users/{user_id} ──────────────────────────────────────────────────────
@@ -696,7 +696,7 @@ def test_register_duplicate_username(client, session):
             "email": "other@example.com",
         },
     )
-    assert resp.status_code == 400
+    assert resp.status_code == 409
 
 
 def test_register_duplicate_email(client, session):
@@ -712,7 +712,7 @@ def test_register_duplicate_email(client, session):
             "email": "alice@example.com",
         },
     )
-    assert resp.status_code == 400
+    assert resp.status_code == 409
 
 
 def test_register_requires_auth(client):
@@ -746,25 +746,25 @@ def insert_user_before_next_flush(session, username, email):
     event.listen(session, "before_flush", insert_conflicting_user, once=True)
 
 
-def test_register_duplicate_username_race_returns_400(client, session):
+def test_register_duplicate_username_race_returns_409(client, session):
     make_user(session)
     headers = auth_headers()
     insert_user_before_next_flush(session, "newuser", "racer@example.com")
     resp = client.post("/v1/users/register", headers=headers, json=register_payload())
-    assert resp.status_code == 400
+    assert resp.status_code == 409
     assert resp.json()["error"]["message"] == "Username or email already exists"
 
 
-def test_register_duplicate_email_race_returns_400(client, session):
+def test_register_duplicate_email_race_returns_409(client, session):
     make_user(session)
     headers = auth_headers()
     insert_user_before_next_flush(session, "racer", "new@example.com")
     resp = client.post("/v1/users/register", headers=headers, json=register_payload())
-    assert resp.status_code == 400
+    assert resp.status_code == 409
     assert session.exec(select(User).where(User.username == "newuser")).first() is None
 
 
-def test_update_username_race_returns_400_and_keeps_user_unchanged(client, session):
+def test_update_username_race_returns_409_and_keeps_user_unchanged(client, session):
     user = make_user(session)
     headers = auth_headers()
     insert_user_before_next_flush(session, "alice2", "racer@example.com")
@@ -773,7 +773,7 @@ def test_update_username_race_returns_400_and_keeps_user_unchanged(client, sessi
         headers=headers,
         json={"id": user.id, "userUpdate": {"username": "alice2"}},
     )
-    assert resp.status_code == 400
+    assert resp.status_code == 409
     assert resp.json()["error"]["message"] == "Username or email already exists"
     session.refresh(user)
     assert user.username == "alice"
@@ -813,7 +813,7 @@ def test_register_stores_valid_email(client, session):
 def test_register_invalid_email_rejected(client, session, email):
     make_user(session)
     resp = client.post("/v1/users/register", headers=auth_headers(), json=register_payload(email=email))
-    assert resp.status_code == 422
+    assert resp.status_code == 400
     assert session.exec(select(User).where(User.username == "newuser")).first() is None
 
 
@@ -821,7 +821,7 @@ def test_register_invalid_email_rejected(client, session, email):
 def test_register_short_password_rejected(client, session, password):
     make_user(session)
     resp = client.post("/v1/users/register", headers=auth_headers(), json=register_payload(password=password))
-    assert resp.status_code == 422
+    assert resp.status_code == 400
 
 
 def test_register_password_min_length_accepted(client, session):
@@ -839,7 +839,7 @@ def test_register_password_72_bytes_accepted(client, session):
 def test_register_password_73_bytes_rejected(client, session):
     make_user(session)
     resp = client.post("/v1/users/register", headers=auth_headers(), json=register_payload(password="a" * 73))
-    assert resp.status_code == 422
+    assert resp.status_code == 400
 
 
 def test_register_multibyte_password_72_bytes_accepted(client, session):
@@ -856,7 +856,7 @@ def test_register_multibyte_password_over_72_bytes_rejected(client, session):
     assert len(password) == 37
     assert len(password.encode("utf-8")) == 73
     resp = client.post("/v1/users/register", headers=auth_headers(), json=register_payload(password=password))
-    assert resp.status_code == 422
+    assert resp.status_code == 400
 
 
 def test_register_rate_limit_uses_auth_limit(client, session):
@@ -884,7 +884,7 @@ def test_register_rejects_numeric_or_email_like_username(client, session, userna
             "email": "new@example.com",
         },
     )
-    assert resp.status_code == 422
+    assert resp.status_code == 400
     assert session.exec(select(User).where(User.email == "new@example.com")).first() is None
 
 
@@ -1061,7 +1061,7 @@ def test_update_user_invalid_email_rejected(client, session):
         headers=auth_headers(),
         json={"id": user.id, "userUpdate": {"email": "not-an-email"}},
     )
-    assert resp.status_code == 422
+    assert resp.status_code == 400
     session.refresh(user)
     assert user.email == "alice@example.com"
 
@@ -1086,7 +1086,7 @@ def test_update_user_invalid_password_rejected(client, session, password):
         headers=auth_headers(),
         json={"id": user.id, "userUpdate": {"password": password}},
     )
-    assert resp.status_code == 422
+    assert resp.status_code == 400
     session.refresh(user)
     assert user.password_hash == old_hash
 
@@ -1121,7 +1121,7 @@ def test_update_username_taken_by_other_user(client, session):
         headers=auth_headers(),
         json={"id": user.id, "userUpdate": {"username": "bob"}},
     )
-    assert resp.status_code == 400
+    assert resp.status_code == 409
     assert resp.json()["error"]["message"] == "Username already exists"
     session.refresh(user)
     assert user.username == "alice"
@@ -1135,7 +1135,7 @@ def test_update_email_taken_by_other_user(client, session):
         headers=auth_headers(),
         json={"id": user.id, "userUpdate": {"email": "bob@example.com"}},
     )
-    assert resp.status_code == 400
+    assert resp.status_code == 409
     assert resp.json()["error"]["message"] == "Email already exists"
     session.refresh(user)
     assert user.email == "alice@example.com"
@@ -1149,7 +1149,7 @@ def test_update_taken_email_does_not_apply_other_fields(client, session):
         headers=auth_headers(),
         json={"id": user.id, "userUpdate": {"username": "alice2", "email": "bob@example.com"}},
     )
-    assert resp.status_code == 400
+    assert resp.status_code == 409
     session.refresh(user)
     assert user.username == "alice"
 
@@ -1177,7 +1177,7 @@ def test_update_rejects_numeric_or_email_like_username(client, session, username
         headers=auth_headers(),
         json={"id": user.id, "userUpdate": {"username": username}},
     )
-    assert resp.status_code == 422
+    assert resp.status_code == 400
     session.refresh(user)
     assert user.username == "alice"
 
@@ -1190,7 +1190,7 @@ def test_update_username_to_other_users_id_rejected(client, session):
         headers=auth_headers(),
         json={"id": user.id, "userUpdate": {"username": str(bob.id)}},
     )
-    assert resp.status_code == 422
+    assert resp.status_code == 400
     lookup = client.get(f"/v1/users/{bob.id}", headers=auth_headers())
     assert lookup.json()["username"] == "bob"
 
@@ -1312,7 +1312,7 @@ def test_error_response_replaces_invalid_client_request_id(client, session):
 
 def test_validation_error_includes_request_id(client):
     resp = client.post("/v1/auth", json={}, headers={"X-Request-ID": CLIENT_REQUEST_ID})
-    assert resp.status_code == 422
+    assert resp.status_code == 400
     assert resp.json()["error"]["requestId"] == CLIENT_REQUEST_ID
     assert resp.json()["error"]["details"]
 
@@ -1451,7 +1451,7 @@ def test_get_sent_messages_empty(client, session, two_users):
 def test_get_sent_missing_sender_id(client, session):
     make_user(session)  # get_current_user needs the user to exist in the DB
     resp = client.get("/v1/messages/sent", headers=auth_headers())
-    assert resp.status_code == 422
+    assert resp.status_code == 400
 
 
 def test_get_sent_requires_auth(client, session, two_users):
@@ -1516,7 +1516,7 @@ def test_get_sent_has_no_unread_total(client, session, two_users):
 def test_get_inbox_missing_recipient_id(client, session):
     make_user(session)  # get_current_user needs the user to exist in the DB
     resp = client.get("/v1/messages/inbox", headers=auth_headers())
-    assert resp.status_code == 422
+    assert resp.status_code == 400
 
 
 def test_get_inbox_requires_auth(client, session, two_users):
@@ -2299,7 +2299,7 @@ def test_message_body_at_max_length_accepted(client, session, two_users):
 def test_message_body_over_max_length_rejected(client, session, two_users):
     alice, bob = two_users
     resp = _post_message(client, alice, bob, body="x" * 10_001)
-    assert resp.status_code == 422
+    assert resp.status_code == 400
     assert session.exec(select(Message)).first() is None
 
 
@@ -2314,13 +2314,13 @@ def test_message_short_fields_at_255_accepted(client, session, two_users, field)
 def test_message_short_fields_over_255_rejected(client, session, two_users, field):
     alice, bob = two_users
     resp = _post_message(client, alice, bob, **{field: "x" * 256})
-    assert resp.status_code == 422
+    assert resp.status_code == 400
 
 
 def test_client_message_id_over_max_length_rejected(client, session, two_users):
     alice, bob = two_users
     assert _post_message(client, alice, bob, client_message_id="k" * 200).status_code == 201
-    assert _post_message(client, alice, bob, client_message_id="k" * 201).status_code == 422
+    assert _post_message(client, alice, bob, client_message_id="k" * 201).status_code == 400
 
 
 def test_idempotency_key_header_over_max_length_rejected(client, session, two_users):
@@ -2328,7 +2328,7 @@ def test_idempotency_key_header_over_max_length_rejected(client, session, two_us
     ok = _post_message(client, alice, bob, headers={**auth_headers(), "Idempotency-Key": "k" * 200})
     assert ok.status_code == 201
     too_long = _post_message(client, alice, bob, headers={**auth_headers(), "Idempotency-Key": "k" * 201})
-    assert too_long.status_code == 422
+    assert too_long.status_code == 400
 
 
 def test_reply_body_over_max_length_rejected(client, session, two_users):
@@ -2339,7 +2339,7 @@ def test_reply_body_over_max_length_rejected(client, session, two_users):
         headers=auth_headers("bob"),
         json={"reply_to_id": parent.id, "sender_id": bob.id, "recipient_id": alice.id, "body": "x" * 10_001},
     )
-    assert resp.status_code == 422
+    assert resp.status_code == 400
 
 
 def test_reply_idempotency_key_header_over_max_length_rejected(client, session, two_users):
@@ -2350,7 +2350,7 @@ def test_reply_idempotency_key_header_over_max_length_rejected(client, session, 
         headers={**auth_headers("bob"), "Idempotency-Key": "k" * 201},
         json={"reply_to_id": parent.id, "sender_id": bob.id, "recipient_id": alice.id, "body": "hi"},
     )
-    assert resp.status_code == 422
+    assert resp.status_code == 400
 
 
 def test_read_reader_address_over_255_rejected(client, session, two_users):
@@ -2361,7 +2361,7 @@ def test_read_reader_address_over_255_rejected(client, session, two_users):
         headers=auth_headers("bob"),
         json={"id": msg.id, "reader_address": "x" * 256},
     )
-    assert resp.status_code == 422
+    assert resp.status_code == 400
 
 
 @pytest.mark.parametrize("field", ["username", "first_name", "last_name", "email", "device_address"])
@@ -2377,7 +2377,7 @@ def test_register_field_over_255_rejected(client, session, field):
     }
     payload[field] = "x" * 256
     resp = client.post("/v1/users/register", headers=auth_headers(), json=payload)
-    assert resp.status_code == 422
+    assert resp.status_code == 400
 
 
 def test_register_fields_at_255_accepted(client, session):
@@ -2405,9 +2405,9 @@ def test_update_field_over_255_rejected(client, session, field):
         headers=auth_headers(),
         json={"id": alice.id, "userUpdate": {field: "x" * 256}},
     )
-    assert resp.status_code == 422
+    assert resp.status_code == 400
 
 
 def test_login_username_over_255_rejected(client, session):
     resp = client.post("/v1/auth", json={"username": "x" * 256, "password": "secret"})
-    assert resp.status_code == 422
+    assert resp.status_code == 400

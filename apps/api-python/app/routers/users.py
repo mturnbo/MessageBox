@@ -25,7 +25,7 @@ def _commit_user(session: Session, user: User) -> None:
         session.commit()
     except IntegrityError as err:
         session.rollback()
-        raise HTTPException(status_code=400, detail="Username or email already exists") from err
+        raise HTTPException(status_code=409, detail="Username or email already exists") from err
     session.refresh(user)
 
 
@@ -111,10 +111,10 @@ def create_user(
     current_user: User = Depends(get_current_user),
 ):
     if session.exec(select(User).where(User.username == user_data.username)).first():
-        raise HTTPException(status_code=400, detail="Username already exists")
+        raise HTTPException(status_code=409, detail="Username already exists")
 
     if session.exec(select(User).where(User.email == user_data.email)).first():
-        raise HTTPException(status_code=400, detail="Email already exists")
+        raise HTTPException(status_code=409, detail="Email already exists")
 
     new_user = User(
         username=user_data.username,
@@ -148,11 +148,11 @@ def update_user(
     if fields.username is not None:
         existing = session.exec(select(User).where(User.username == fields.username)).first()
         if existing and existing.id != user.id:
-            raise HTTPException(status_code=400, detail="Username already exists")
+            raise HTTPException(status_code=409, detail="Username already exists")
     if fields.email is not None:
         existing = session.exec(select(User).where(User.email == fields.email)).first()
         if existing and existing.id != user.id:
-            raise HTTPException(status_code=400, detail="Email already exists")
+            raise HTTPException(status_code=409, detail="Email already exists")
 
     if fields.username is not None:
         user.username = fields.username

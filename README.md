@@ -55,6 +55,21 @@ Both APIs expose identical endpoints:
 
 Authentication uses JWT Bearer tokens. All routes except `POST /v1/auth` and `GET /v1/health` require an `Authorization: Bearer <token>` header.
 
+### Error responses
+
+Errors use the envelope `{ "error": { "message": "...", "details": [...] } }`, where `details` is optional. Both APIs use the same status codes:
+
+| Status | Meaning |
+|--------|---------|
+| `400`  | Invalid request: missing or malformed fields, failed validation, malformed JSON |
+| `401`  | Missing, invalid or expired token, or wrong login credentials |
+| `403`  | Authenticated, but acting on another user's resource |
+| `404`  | Resource not found, including messages the caller isn't a party to |
+| `409`  | Conflict: username or email already taken, or `clientMessageId` reused with a different payload |
+| `429`  | Rate limit exceeded |
+| `500`  | Unexpected server error |
+| `503`  | Database unreachable (health check) |
+
 ## Database Schema
 
 ```
