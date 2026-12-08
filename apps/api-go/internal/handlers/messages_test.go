@@ -114,8 +114,8 @@ func TestCreateMessage_ValidPayload_ReturnsMessage(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	r.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body: %s", w.Code, w.Body.String())
 	}
 	var body map[string]any
 	json.NewDecoder(w.Body).Decode(&body)
@@ -135,8 +135,13 @@ func TestCreateMessage_DuplicateClientID_ReturnsIdempotencyReplayed(t *testing.T
 		req, _ := http.NewRequest(http.MethodPost, "/v1/messages/post", bytes.NewBufferString(payload))
 		req.Header.Set("Content-Type", "application/json")
 		r.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("request %d: status = %d, want 200", i+1, w.Code)
+		// The first request creates the message; the replay returns it with 200
+		want := http.StatusCreated
+		if i == 1 {
+			want = http.StatusOK
+		}
+		if w.Code != want {
+			t.Fatalf("request %d: status = %d, want %d", i+1, w.Code, want)
 		}
 		if i == 1 {
 			var body map[string]any
@@ -162,8 +167,8 @@ func TestReplyToMessage_ValidPayload_CreatesThreadLink(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	r.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body: %s", w.Code, w.Body.String())
 	}
 	var body map[string]any
 	json.NewDecoder(w.Body).Decode(&body)
@@ -203,8 +208,8 @@ func TestGetThread_AfterReply_ReturnsAllMessages(t *testing.T) {
 	replyReq.Header.Set("Content-Type", "application/json")
 	r.ServeHTTP(replyW, replyReq)
 
-	if replyW.Code != http.StatusOK {
-		t.Fatalf("reply status = %d, want 200", replyW.Code)
+	if replyW.Code != http.StatusCreated {
+		t.Fatalf("reply status = %d, want 201", replyW.Code)
 	}
 
 	w := httptest.NewRecorder()

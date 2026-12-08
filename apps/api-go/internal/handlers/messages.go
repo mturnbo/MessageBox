@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"messagebox-api-go/internal/apierror"
 	"net/http"
 	"strconv"
 	"time"
@@ -17,7 +18,7 @@ func GetInbox(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
 	if recipientID == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"message": "recipientId is required"})
+		apierror.Send(c, http.StatusBadRequest, "recipientId is required")
 		return
 	}
 
@@ -36,7 +37,7 @@ func GetSent(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
 	if senderID == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"message": "senderId is required"})
+		apierror.Send(c, http.StatusBadRequest, "senderId is required")
 		return
 	}
 
@@ -53,12 +54,12 @@ func GetSent(c *gin.Context) {
 func GetMessage(c *gin.Context) {
 	msgID, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": "Invalid id"})
+		apierror.Send(c, http.StatusBadRequest, "Invalid id")
 		return
 	}
 	var msg models.Message
 	if err := database.DB.First(&msg, "id = ?", msgID).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"message": "Message not found"})
+		apierror.Send(c, http.StatusNotFound, "Message not found")
 		return
 	}
 	c.JSON(http.StatusOK, msg)
@@ -67,12 +68,12 @@ func GetMessage(c *gin.Context) {
 func GetThread(c *gin.Context) {
 	originID, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": "Invalid id"})
+		apierror.Send(c, http.StatusBadRequest, "Invalid id")
 		return
 	}
 	var thread models.Thread
 	if err := database.DB.Where("origin_msg = ?", originID).First(&thread).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"message": "Thread not found"})
+		apierror.Send(c, http.StatusNotFound, "Thread not found")
 		return
 	}
 
@@ -101,7 +102,7 @@ type createMessageRequest struct {
 func CreateMessage(c *gin.Context) {
 	var req createMessageRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		apierror.Validation(c, err)
 		return
 	}
 
@@ -119,10 +120,10 @@ func CreateMessage(c *gin.Context) {
 		SenderAddress: req.SenderAddress, ClientMessageID: &clientID,
 	}
 	if err := database.DB.Create(&msg).Error; err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": "Failed to create message"})
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": msg, "idempotencyReplayed": false})
+	c.JSON(http.StatusCreated, gin.H{"message": msg, "idempotencyReplayed": false})
 }
 
 type replyRequest struct {
@@ -138,13 +139,13 @@ type replyRequest struct {
 func ReplyToMessage(c *gin.Context) {
 	var req replyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		apierror.Validation(c, err)
 		return
 	}
 
 	var original models.Message
 	if err := database.DB.First(&original, req.ReplyToID).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"message": "Original message not found"})
+		apierror.Send(c, http.StatusNotFound, "Original message not found")
 		return
 	}
 
@@ -162,7 +163,7 @@ func ReplyToMessage(c *gin.Context) {
 		SenderAddress: req.SenderAddress, ClientMessageID: &clientID,
 	}
 	if err := database.DB.Create(&msg).Error; err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": "Failed to create reply"})
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 
@@ -177,7 +178,7 @@ func ReplyToMessage(c *gin.Context) {
 		ReplyTo:  req.ReplyToID,
 	})
 
-	c.JSON(http.StatusOK, gin.H{
+	c.JSON(http.StatusCreated, gin.H{
 		"message":             msg,
 		"threadId":            thread.ID,
 		"replyTo":             req.ReplyToID,
@@ -193,12 +194,12 @@ type readMessageRequest struct {
 func ReadMessage(c *gin.Context) {
 	var req readMessageRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		apierror.Validation(c, err)
 		return
 	}
 	var msg models.Message
 	if err := database.DB.First(&msg, req.ID).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"message": "Message not found"})
+		apierror.Send(c, http.StatusNotFound, "Message not found")
 		return
 	}
 	updates := map[string]any{"read_at": time.Now()}
@@ -217,12 +218,12 @@ type deleteMessageRequest struct {
 func DeleteMessage(c *gin.Context) {
 	var req deleteMessageRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		apierror.Validation(c, err)
 		return
 	}
 	var msg models.Message
 	if err := database.DB.First(&msg, req.ID).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"message": "Message not found"})
+		apierror.Send(c, http.StatusNotFound, "Message not found")
 		return
 	}
 	now := time.Now()

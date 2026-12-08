@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 
+	"messagebox-api-go/internal/apierror"
 	"messagebox-api-go/internal/config"
 	"messagebox-api-go/internal/handlers"
 	"messagebox-api-go/internal/middleware"
@@ -12,7 +13,17 @@ import (
 
 // New builds the router with every route and middleware, so tests exercise the same wiring as main
 func New(cfg *config.Config) *gin.Engine {
-	r := gin.Default()
+	apierror.UseJSONFieldNames()
+
+	r := gin.New()
+	r.Use(gin.Logger())
+	// A panic can carry SQL or stack details, so clients only see the generic 500 envelope
+	r.Use(gin.CustomRecovery(func(c *gin.Context, recovered any) {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+	}))
+	r.NoRoute(func(c *gin.Context) {
+		apierror.Send(c, http.StatusNotFound, "Not Found")
+	})
 
 	if cfg.Origin != "" {
 		r.Use(corsMiddleware("http://localhost:" + cfg.Origin))

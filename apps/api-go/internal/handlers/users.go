@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+	"messagebox-api-go/internal/apierror"
 	"net/http"
 	"strconv"
 
@@ -9,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
 )
 
 func GetUsers(c *gin.Context) {
@@ -38,7 +41,7 @@ func GetUser(c *gin.Context) {
 	if err := database.DB.
 		Where("id = ? OR username = ? OR email = ?", id, id, id).
 		First(&user).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"message": "User not found"})
+		apierror.Send(c, http.StatusNotFound, "User not found")
 		return
 	}
 	c.JSON(http.StatusOK, user)
@@ -56,13 +59,13 @@ type createUserRequest struct {
 func CreateUser(c *gin.Context) {
 	var req createUserRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		apierror.Validation(c, err)
 		return
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), 10)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"message": "Failed to hash password"})
+		apierror.Send(c, http.StatusInternalServerError, "Failed to hash password")
 		return
 	}
 
@@ -75,10 +78,10 @@ func CreateUser(c *gin.Context) {
 		DeviceAddress: req.DeviceAddress,
 	}
 	if err := database.DB.Create(&user).Error; err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": "Username or email already exists"})
+		sendWriteError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, user)
+	c.JSON(http.StatusCreated, user)
 }
 
 type updateUserRequest struct {
@@ -96,13 +99,13 @@ type updateUserRequest struct {
 func UpdateUser(c *gin.Context) {
 	var req updateUserRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		apierror.Validation(c, err)
 		return
 	}
 
 	var user models.User
 	if err := database.DB.First(&user, req.ID).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"message": "User not found"})
+		apierror.Send(c, http.StatusNotFound, "User not found")
 		return
 	}
 
@@ -128,20 +131,36 @@ func UpdateUser(c *gin.Context) {
 		updates["password_hash"] = string(hash)
 	}
 
-	database.DB.Model(&user).Updates(updates)
+	if err := database.DB.Model(&user).Updates(updates).Error; err != nil {
+		sendWriteError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, user)
 }
 
 func DeleteUser(c *gin.Context) {
 	userID, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": "Invalid id"})
+		apierror.Send(c, http.StatusBadRequest, "Invalid id")
 		return
 	}
-	result := database.DB.Delete(&models.User{}, "id = ?", userID)
-	if result.RowsAffected == 0 {
-		c.JSON(http.StatusNotFound, gin.H{"message": "User not found"})
+	var user models.User
+	if err := database.DB.First(&user, userID).Error; err != nil {
+		apierror.Send(c, http.StatusNotFound, "User not found")
 		return
 	}
-	c.Status(http.StatusNoContent)
+	if err := database.DB.Delete(&user).Error; err != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	c.JSON(http.StatusOK, user)
+}
+
+// sendWriteError maps a unique-key violation to 409; anything else is unexpected
+func sendWriteError(c *gin.Context, err error) {
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		apierror.Send(c, http.StatusConflict, "Username or email already exists")
+		return
+	}
+	apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
 }

@@ -32,7 +32,7 @@ func newTestServer(t *testing.T) *testServer {
 	t.Setenv("JWT_EXPIRATION_TIME", "1h")
 	gin.SetMode(gin.TestMode)
 
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{TranslateError: true})
 	if err != nil {
 		t.Fatalf("failed to open test db: %v", err)
 	}
