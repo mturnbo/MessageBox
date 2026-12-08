@@ -268,6 +268,7 @@ Create a new message. Supports idempotency via `clientMessageId` in the body or 
 
 **Response `201`:** [message post response](#message-post-response)
 **Response `200`:** same message returned when request is an idempotency replay (`idempotencyReplayed: true`)
+**Response `400`:** the recipient does not exist (`Recipient not found`)
 **Response `409`:** same `clientMessageId` used with a different payload
 
 #### `POST /v1/messages/reply`
@@ -288,6 +289,7 @@ Reply to an existing message. Creates or joins a thread.
 ```
 
 **Response `201`:** [message post response](#message-post-response) with `threadId` populated
+**Response `400`:** the recipient does not exist (`Recipient not found`)
 
 #### `POST /v1/messages/read`
 

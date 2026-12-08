@@ -165,11 +165,18 @@ def get_thread_by_message_id(session: Session, message_id: int) -> dict | None:
     }
 
 
+# The foreign key would reject an unknown recipient, but that IntegrityError looks like an idempotency-key conflict
+def _require_recipient(session: Session, recipient_id: int) -> None:
+    if session.get(User, recipient_id) is None:
+        raise HTTPException(status_code=400, detail="Recipient not found")
+
+
 def create_message(
     session: Session,
     payload: CreateMessageRequest,
     idempotency_key_header: str | None = None,
 ) -> tuple[Message, bool]:
+    _require_recipient(session, payload.recipient_id)
     request_hash = _build_request_hash(payload)
     client_message_id = _resolve_client_message_id(
         payload.sender_id, idempotency_key_header, payload.client_message_id, request_hash
@@ -210,6 +217,7 @@ def reply_to_message(
     parent: Message,
     idempotency_key_header: str | None = None,
 ) -> tuple[Message, int | None, int, bool]:
+    _require_recipient(session, payload.recipient_id)
     request_hash = _build_request_hash(payload, payload.reply_to_id)
     client_message_id = _resolve_client_message_id(
         payload.sender_id, idempotency_key_header, payload.client_message_id, request_hash, payload.reply_to_id

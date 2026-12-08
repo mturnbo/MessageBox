@@ -248,7 +248,7 @@ Idempotency keys are scoped to the sender, so two users can use the same key. A 
 
 **Response `201`:** [Message post response](#message-post-response)
 **Response `200`:** same message returned when request is an idempotency replay
-**Response `400`:** `clientMessageId` or `Idempotency-Key` is longer than 200 characters
+**Response `400`:** `clientMessageId` or `Idempotency-Key` is longer than 200 characters, or the recipient does not exist (`Recipient not found`)
 **Response `409`:** same `clientMessageId` used with different payload
 
 #### `POST /v1/messages/reply`
@@ -269,6 +269,7 @@ Reply to an existing message. Creates or joins a thread.
 ```
 
 **Response `201`:** [Message post response](#message-post-response) with `threadId` populated
+**Response `400`:** the recipient does not exist (`Recipient not found`)
 
 #### `POST /v1/messages/read`
 

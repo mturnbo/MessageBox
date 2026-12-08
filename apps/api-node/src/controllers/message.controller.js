@@ -193,6 +193,9 @@ const MessageController = {
     }
     const clientMessageId = resolveClientMessageId(req, req.body);
     try {
+      if (!(await User.findByPk(req.body.recipientId))) {
+        return sendError(res, 400, 'Recipient not found');
+      }
       const newMessage = await Message.create(buildMessageFields(req.body, clientMessageId));
       return res.status(201).json(buildMessageResponse(newMessage, null, null, false));
     } catch (error) {
@@ -241,6 +244,10 @@ const MessageController = {
           && (req.user.id === parentMessage.senderId || req.user.id === parentMessage.recipientId);
         if (!isParticipant) {
           return { status: 404, payload: errorBody(req, 'Message not found') };
+        }
+
+        if (!(await User.findByPk(req.body.recipientId, { transaction }))) {
+          return { status: 400, payload: errorBody(req, 'Recipient not found') };
         }
 
         let thread = await findThreadForMessage(replyToId, transaction);
