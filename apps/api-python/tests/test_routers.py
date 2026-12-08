@@ -2411,3 +2411,32 @@ def test_update_field_over_255_rejected(client, session, field):
 def test_login_username_over_255_rejected(client, session):
     resp = client.post("/v1/auth", json={"username": "x" * 256, "password": "secret"})
     assert resp.status_code == 400
+
+
+# ── Unknown recipients (DEV-163) ──────────────────────────────────────────────
+
+
+def test_post_to_unknown_recipient_returns_400_and_stores_nothing(client, session, two_users):
+    alice, _ = two_users
+    resp = client.post(
+        "/v1/messages/post",
+        headers=auth_headers("alice"),
+        json={"sender_id": alice.id, "recipient_id": 9999, "body": "hi", "client_message_id": "k1"},
+    )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["message"] == "Recipient not found"
+    assert session.exec(select(Message)).all() == []
+
+
+def test_reply_to_unknown_recipient_returns_400_and_stores_nothing(client, session, two_users):
+    alice, bob = two_users
+    parent = make_message(session, alice.id, bob.id)
+    resp = client.post(
+        "/v1/messages/reply",
+        headers=auth_headers("bob"),
+        json={"reply_to_id": parent.id, "sender_id": bob.id, "recipient_id": 9999, "body": "reply"},
+    )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["message"] == "Recipient not found"
+    assert [m.id for m in session.exec(select(Message)).all()] == [parent.id]
+    assert session.exec(select(Thread)).all() == []

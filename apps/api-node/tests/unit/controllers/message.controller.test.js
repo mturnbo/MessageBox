@@ -30,6 +30,25 @@ describe('MessageController', () => {
   });
 
   describe('createMessage', () => {
+    let findRecipient;
+
+    beforeEach(() => {
+      findRecipient = sandbox.stub(User, 'findByPk').resolves({ id: 2 });
+    });
+
+    it('should return 400 without creating when the recipient does not exist', async () => {
+      findRecipient.resolves(null);
+      const create = sandbox.stub(Message, 'create');
+      req.body = { senderId: 1, recipientId: 999, body: 'Hi' };
+
+      await MessageController.createMessage(req, res);
+
+      sinon.assert.calledWith(findRecipient, 999);
+      sinon.assert.notCalled(create);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ error: { message: 'Recipient not found' } });
+    });
+
     it.each([
       ['missing', undefined],
       ['null', null],
@@ -279,8 +298,26 @@ describe('MessageController', () => {
   });
 
   describe('replyToMessage', () => {
+    let findRecipient;
+
     beforeEach(() => {
       req.user = { id: 2 };
+      findRecipient = sandbox.stub(User, 'findByPk').resolves({ id: 1 });
+    });
+
+    it('should return 400 without creating when the recipient does not exist', async () => {
+      findRecipient.resolves(null);
+      req.body = { replyToId: 10, senderId: 2, recipientId: 999, body: 'reply' };
+      sandbox.stub(sequelize, 'transaction').callsFake(async (callback) => callback({}));
+      sandbox.stub(Message, 'findByPk').resolves({ id: 10, senderId: 1, recipientId: 2 });
+      const create = sandbox.stub(Message, 'create');
+
+      await MessageController.replyToMessage(req, res);
+
+      sinon.assert.calledWith(findRecipient, 999);
+      sinon.assert.notCalled(create);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ error: { message: 'Recipient not found' } });
     });
 
     it('should return 400 before the transaction when recipientId is null', async () => {

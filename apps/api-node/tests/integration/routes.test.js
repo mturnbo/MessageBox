@@ -157,6 +157,15 @@ describe('API routes end to end', () => {
       sinon.assert.calledOnceWithMatch(ThreadMessage.create, { threadId: 5, msgId: 11, replyTo: PARENT_ID });
     });
 
+    it('returns 400 and writes nothing when replying to a user who does not exist', async () => {
+      const res = await request(app).post('/v1/messages/reply').set(authHeader(bob)).send(reply(bob, 999));
+
+      expect(res.status).toBe(400);
+      expect(res.body.error.message).toBe('Recipient not found');
+      sinon.assert.notCalled(Message.create);
+      sinon.assert.notCalled(Thread.create);
+    });
+
     it('returns 404 and writes nothing when a non-party replies to the message', async () => {
       const res = await request(app).post('/v1/messages/reply').set(authHeader(carol)).send(reply(carol, alice.id));
 
@@ -226,6 +235,19 @@ describe('API routes end to end', () => {
   });
 
   describe('message writes', () => {
+    it('returns 400 and writes nothing when posting to a user who does not exist', async () => {
+      const create = sandbox.stub(Message, 'create');
+
+      const res = await request(app)
+        .post('/v1/messages/post')
+        .set(authHeader(alice))
+        .send({ senderId: alice.id, recipientId: 999, body: 'Hi' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error.message).toBe('Recipient not found');
+      sinon.assert.notCalled(create);
+    });
+
     it('forbids posting as another user', async () => {
       const create = sandbox.stub(Message, 'create');
 
