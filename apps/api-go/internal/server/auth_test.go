@@ -34,10 +34,10 @@ func TestRefreshTokenIsNotAnAccessToken(t *testing.T) {
 	s := newTestServer(t)
 	s.createUser("alice", "password123")
 	login := s.request(http.MethodPost, "/v1/auth", map[string]string{"username": "alice", "password": "password123"}, nil)
-	refreshToken, _ := decode(t, login)["refreshToken"].(string)
-	if refreshToken == "" {
-		t.Fatalf("login returned no refresh token: %s", login.Body.String())
+	cookie := cookieNamed(login, "mb_refresh_token")
+	if cookie == nil {
+		t.Fatalf("login set no refresh cookie: %v", login.Result().Cookies())
 	}
 
-	expectStatus(t, s.request(http.MethodGet, "/v1/users", nil, bearer(refreshToken)), http.StatusUnauthorized)
+	expectStatus(t, s.request(http.MethodGet, "/v1/users", nil, bearer(cookie.Value)), http.StatusUnauthorized)
 }

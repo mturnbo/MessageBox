@@ -2,10 +2,10 @@ package handlers
 
 import (
 	"errors"
-	"messagebox-api-go/internal/apierror"
 	"net/http"
 	"strconv"
 
+	"messagebox-api-go/internal/apierror"
 	"messagebox-api-go/internal/database"
 	"messagebox-api-go/internal/models"
 

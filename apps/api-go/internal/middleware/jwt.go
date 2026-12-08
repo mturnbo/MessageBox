@@ -46,18 +46,27 @@ func PasswordFingerprint(passwordHash string) string {
 }
 
 func CreateAccessToken(user models.User) (string, error) {
-	return createToken(user, "", settings.AccessExpiration, time.Hour)
+	return createToken(user, "", lifetime(settings.AccessExpiration, time.Hour))
 }
 
 func CreateRefreshToken(user models.User) (string, error) {
-	return createToken(user, "refresh", settings.RefreshExpiration, 168*time.Hour)
+	return createToken(user, "refresh", RefreshTokenLifetime())
 }
 
-func createToken(user models.User, tokenType, expiration string, fallback time.Duration) (string, error) {
-	lifetime, err := time.ParseDuration(expiration)
+// RefreshTokenLifetime is how long a refresh token, and the cookie holding it, stays valid
+func RefreshTokenLifetime() time.Duration {
+	return lifetime(settings.RefreshExpiration, 168*time.Hour)
+}
+
+func lifetime(expiration string, fallback time.Duration) time.Duration {
+	parsed, err := time.ParseDuration(expiration)
 	if err != nil {
-		lifetime = fallback
+		return fallback
 	}
+	return parsed
+}
+
+func createToken(user models.User, tokenType string, lifetime time.Duration) (string, error) {
 	claims := Claims{
 		PasswordFingerprint: PasswordFingerprint(user.PasswordHash),
 		Type:                tokenType,

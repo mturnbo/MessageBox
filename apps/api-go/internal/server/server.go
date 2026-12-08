@@ -43,6 +43,7 @@ func New(cfg *config.Config) *gin.Engine {
 	auth := v1.Group("/auth")
 	auth.POST("", handlers.Login)
 	auth.POST("/refresh", handlers.RefreshToken)
+	auth.POST("/logout", handlers.Logout)
 
 	users := v1.Group("/users", middleware.RequireAuth())
 	users.GET("", handlers.GetUsers)

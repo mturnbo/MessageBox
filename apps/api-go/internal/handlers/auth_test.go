@@ -14,8 +14,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-func TestLogin_ValidCredentials_ReturnsTokens(t *testing.T) {
-
+func TestLogin_ValidCredentials_ReturnsTokenAndSetsRefreshCookie(t *testing.T) {
 	db := newTestDB(t)
 	hash, _ := bcrypt.GenerateFromPassword([]byte("password123"), 10)
 	db.Create(&models.User{
@@ -43,8 +42,11 @@ func TestLogin_ValidCredentials_ReturnsTokens(t *testing.T) {
 	if resp["token"] == nil || resp["token"] == "" {
 		t.Error("expected token in response")
 	}
-	if resp["refreshToken"] == nil || resp["refreshToken"] == "" {
-		t.Error("expected refreshToken in response")
+	if _, ok := resp["refreshToken"]; ok {
+		t.Error("the refresh token must only be in the cookie, not the body")
+	}
+	if cookie := refreshCookie(w); cookie == nil || cookie.Value == "" {
+		t.Error("expected the mb_refresh_token cookie")
 	}
 	if resp["username"] != "alice" {
 		t.Errorf("username = %v, want alice", resp["username"])
@@ -108,8 +110,7 @@ func TestLogin_MissingPassword_Returns400(t *testing.T) {
 	}
 }
 
-func TestRefreshToken_ValidToken_ReturnsNewAccessToken(t *testing.T) {
-
+func TestRefreshToken_ValidCookie_ReturnsNewAccessToken(t *testing.T) {
 	db := newTestDB(t)
 	user := models.User{Username: "alice", Email: "alice@example.com", PasswordHash: "hash", FirstName: "A", LastName: "B"}
 	db.Create(&user)
@@ -118,10 +119,9 @@ func TestRefreshToken_ValidToken_ReturnsNewAccessToken(t *testing.T) {
 	r := newTestRouter()
 	r.POST("/v1/auth/refresh", handlers.RefreshToken)
 
-	body, _ := json.Marshal(map[string]string{"refreshToken": refreshTok})
 	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodPost, "/v1/auth/refresh", bytes.NewBuffer(body))
-	req.Header.Set("Content-Type", "application/json")
+	req, _ := http.NewRequest(http.MethodPost, "/v1/auth/refresh", nil)
+	req.AddCookie(&http.Cookie{Name: "mb_refresh_token", Value: refreshTok})
 	r.ServeHTTP(w, req)
 
 	if w.Code != http.StatusOK {
@@ -135,7 +135,6 @@ func TestRefreshToken_ValidToken_ReturnsNewAccessToken(t *testing.T) {
 }
 
 func TestRefreshToken_AccessTokenAsRefresh_Returns401(t *testing.T) {
-
 	db := newTestDB(t)
 	user := models.User{Username: "alice", Email: "alice@example.com", PasswordHash: "hash", FirstName: "A", LastName: "B"}
 	db.Create(&user)
@@ -144,13 +143,21 @@ func TestRefreshToken_AccessTokenAsRefresh_Returns401(t *testing.T) {
 	r := newTestRouter()
 	r.POST("/v1/auth/refresh", handlers.RefreshToken)
 
-	body, _ := json.Marshal(map[string]string{"refreshToken": accessTok})
 	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodPost, "/v1/auth/refresh", bytes.NewBuffer(body))
-	req.Header.Set("Content-Type", "application/json")
+	req, _ := http.NewRequest(http.MethodPost, "/v1/auth/refresh", nil)
+	req.AddCookie(&http.Cookie{Name: "mb_refresh_token", Value: accessTok})
 	r.ServeHTTP(w, req)
 
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("status = %d, want 401 (access token is not a refresh token)", w.Code)
 	}
+}
+
+func refreshCookie(w *httptest.ResponseRecorder) *http.Cookie {
+	for _, cookie := range w.Result().Cookies() {
+		if cookie.Name == "mb_refresh_token" {
+			return cookie
+		}
+	}
+	return nil
 }
