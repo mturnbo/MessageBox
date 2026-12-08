@@ -28,7 +28,7 @@ const MessageViewModal = ({ message, onClose, onReply }) => {
   const footer = (
     <div className="flex justify-end gap-2">
       <Button label="Close" icon="pi pi-times" text severity="secondary" onClick={onClose} />
-      {onReply && (
+      {onReply && message.senderId !== null && (
         <Button label="Reply" icon="pi pi-reply" onClick={() => onReply(message)} />
       )}
     </div>

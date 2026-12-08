@@ -124,6 +124,9 @@ const buildMessageFields = (body, clientMessageId) => ({
   clientMessageId,
 });
 
+// recipient_id is nullable for deleted users, so the database no longer rejects a missing recipient
+const hasRecipientId = (body) => Number.isInteger(parseInt(body.recipientId, 10));
+
 const isSameMessageRequest = (message, payload, replyTo = null) => (
   message.senderId === payload.senderId
   && message.recipientId === payload.recipientId
@@ -185,6 +188,9 @@ const MessageController = {
   },
 
   createMessage: async (req, res) => {
+    if (!hasRecipientId(req.body)) {
+      return sendError(res, 400, 'recipientId is required');
+    }
     const clientMessageId = resolveClientMessageId(req, req.body);
     try {
       const newMessage = await Message.create(buildMessageFields(req.body, clientMessageId));
@@ -219,6 +225,9 @@ const MessageController = {
 
     if (!replyToId || isNaN(replyToId)) {
       return sendError(res, 400, 'replyToId is required');
+    }
+    if (!hasRecipientId(req.body)) {
+      return sendError(res, 400, 'recipientId is required');
     }
 
     const clientMessageId = resolveClientMessageId(req, req.body, replyToId);

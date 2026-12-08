@@ -25,7 +25,10 @@ def scope_client_message_id(sender_id: int, key: str) -> str:
     return f"{sender_id}:{key}"
 
 
-def unscope_client_message_id(sender_id: int, stored_key: str | None) -> str | None:
+def unscope_client_message_id(sender_id: int | None, stored_key: str | None) -> str | None:
+    # The key only means something to its sender; once the sender is deleted, don't expose it
+    if sender_id is None:
+        return None
     prefix = f"{sender_id}:"
     if stored_key and stored_key.startswith(prefix):
         return stored_key[len(prefix) :]
@@ -100,8 +103,9 @@ class UserUpdateRequest(BaseModel):
 class Message(SQLModel, table=True):
     __tablename__ = "messages"
     id: int | None = Field(default=None, primary_key=True)
-    sender_id: int = Field(foreign_key="users.id", index=True)
-    recipient_id: int = Field(foreign_key="users.id", index=True)
+    # null once that user is deleted; the other party keeps the message
+    sender_id: int | None = Field(default=None, foreign_key="users.id", ondelete="SET NULL", index=True)
+    recipient_id: int | None = Field(default=None, foreign_key="users.id", ondelete="SET NULL", index=True)
     subject: str | None = None
     body: str | None = None
     sent_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -169,8 +173,8 @@ class DeleteMessageRequest(BaseModel):
 class MessageOut(BaseModel):
     model_config = _camel
     id: int | None = None
-    sender_id: int
-    recipient_id: int
+    sender_id: int | None
+    recipient_id: int | None
     subject: str | None = None
     body: str | None = None
     sent_at: datetime

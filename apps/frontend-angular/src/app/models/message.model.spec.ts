@@ -1,4 +1,5 @@
 import type { InboxPage, Message, SentPage } from './message.model';
+import { DELETED_USER, userLabel } from './message.model';
 
 describe('Message models', () => {
   describe('Message', () => {
@@ -76,6 +77,21 @@ describe('Message models', () => {
       const inboxPage: InboxPage = { messages: [], total: 3, unreadTotal: 1, page: 1, limit: 10 };
       const asSentPage: SentPage = inboxPage;
       expect(asSentPage.total).toBe(3);
+    });
+  });
+
+  describe('userLabel', () => {
+    it('should prefer the name from the API', () => {
+      expect(userLabel(10, 'Alice')).toBe('Alice');
+    });
+
+    it('should fall back to the user id when there is no name', () => {
+      expect(userLabel(10)).toBe('User #10');
+    });
+
+    it('should label a deleted user', () => {
+      expect(userLabel(null)).toBe(DELETED_USER);
+      expect(userLabel(null, undefined)).toBe('Deleted user');
     });
   });
 });

@@ -109,8 +109,8 @@ const options = {
           type: 'object',
           properties: {
             id: { type: 'integer' },
-            senderId: { type: 'integer' },
-            recipientId: { type: 'integer' },
+            senderId: { type: 'integer', nullable: true, description: 'null after the sender is deleted' },
+            recipientId: { type: 'integer', nullable: true, description: 'null after the recipient is deleted' },
             subject: { type: 'string', nullable: true },
             body: { type: 'string', nullable: true },
             sentAt: { type: 'string', format: 'date-time' },

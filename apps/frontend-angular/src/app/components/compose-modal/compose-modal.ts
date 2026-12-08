@@ -128,6 +128,11 @@ export class ComposeModalComponent implements OnInit, OnChanges {
     this.errorMessage = '';
 
     if (this.replyTo) {
+      if (this.replyTo.senderId === null) {
+        this.loading = false;
+        this.errorMessage = 'This user has deleted their account.';
+        return;
+      }
       this.messageService
         .replyToMessage({
           clientMessageId: this.clientMessageId,

@@ -15,12 +15,12 @@ Message.init({
   },
   senderId: {
     type: DataTypes.INTEGER,
-    allowNull: false,
+    allowNull: true,
     field: 'sender_id',
   },
   recipientId: {
     type: DataTypes.INTEGER,
-    allowNull: false,
+    allowNull: true,
     field: 'recipient_id',
   },
   subject: {

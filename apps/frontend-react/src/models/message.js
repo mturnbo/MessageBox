@@ -1,8 +1,8 @@
 /**
  * @typedef {Object} Message
  * @property {number} id
- * @property {number} senderId
- * @property {number} recipientId
+ * @property {number|null} senderId - null once the sender's account is deleted
+ * @property {number|null} recipientId - null once the recipient's account is deleted
  * @property {string|null} subject
  * @property {string|null} body
  * @property {string} sentAt
@@ -43,3 +43,5 @@
  * @property {string} [body]
  * @property {string} [senderAddress]
  */
+
+export const DELETED_USER = 'Deleted user';
