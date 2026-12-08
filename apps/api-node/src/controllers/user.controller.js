@@ -60,6 +60,10 @@ const UserController = {
       if (error.name === 'SequelizeUniqueConstraintError') {
         return sendError(res, 409, 'Email or username already taken');
       }
+      if (error.name === 'SequelizeValidationError') {
+        const validationErrors = error.errors.map(err => (`Validation error on field ${err.path}: ${err.message}`));
+        return sendError(res, 400, 'User not created', validationErrors);
+      }
       sendError(res, 500, 'Internal Server Error');
     }
   },

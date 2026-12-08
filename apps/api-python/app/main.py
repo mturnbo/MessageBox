@@ -54,7 +54,7 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     details = [f"{'.'.join(str(part) for part in e['loc'])}: {e['msg']}" for e in exc.errors()]
-    return error_response(422, "Validation error", details)
+    return error_response(400, "Validation error", details)
 
 
 @app.exception_handler(RateLimitExceeded)
