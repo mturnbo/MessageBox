@@ -100,7 +100,7 @@ func TestCreateUser_ValidPayload_ReturnsUser(t *testing.T) {
 	r := newTestRouter()
 	r.POST("/v1/users/register", handlers.CreateUser)
 
-	payload := `{"username":"newuser","email":"new@example.com","password":"pass123","firstName":"New","lastName":"User"}`
+	payload := `{"username":"newuser","email":"new@example.com","password":"password123","firstName":"New","lastName":"User"}`
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest(http.MethodPost, "/v1/users/register", bytes.NewBufferString(payload))
 	req.Header.Set("Content-Type", "application/json")
@@ -124,7 +124,7 @@ func TestCreateUser_DuplicateUsername_Returns409(t *testing.T) {
 	r := newTestRouter()
 	r.POST("/v1/users/register", handlers.CreateUser)
 
-	payload := `{"username":"duplicate","email":"other@example.com","password":"pass","firstName":"A","lastName":"B"}`
+	payload := `{"username":"duplicate","email":"other@example.com","password":"password123","firstName":"A","lastName":"B"}`
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest(http.MethodPost, "/v1/users/register", bytes.NewBufferString(payload))
 	req.Header.Set("Content-Type", "application/json")

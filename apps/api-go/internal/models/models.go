@@ -44,8 +44,8 @@ func (User) TableName() string { return "users" }
 
 type Message struct {
 	ID                 uint       `gorm:"primaryKey;autoIncrement"                  json:"id"`
-	SenderID           uint       `gorm:"column:sender_id;index;not null"           json:"senderId"`
-	RecipientID        uint       `gorm:"column:recipient_id;index;not null"        json:"recipientId"`
+	SenderID           *uint      `gorm:"column:sender_id;index"                    json:"senderId"`
+	RecipientID        *uint      `gorm:"column:recipient_id;index"                 json:"recipientId"`
 	Subject            *string    `                                                 json:"subject"`
 	Body               *string    `                                                 json:"body"`
 	SentAt             time.Time  `gorm:"column:sent_at;autoCreateTime"             json:"sentAt"`
@@ -58,6 +58,15 @@ type Message struct {
 }
 
 func (Message) TableName() string { return "messages" }
+
+// SentBy and ReceivedBy compare against the sender and recipient, which are null once that user is deleted
+func (m Message) SentBy(userID uint) bool {
+	return m.SenderID != nil && *m.SenderID == userID
+}
+
+func (m Message) ReceivedBy(userID uint) bool {
+	return m.RecipientID != nil && *m.RecipientID == userID
+}
 
 type Thread struct {
 	ID          uint      `gorm:"primaryKey;autoIncrement"                json:"id"`

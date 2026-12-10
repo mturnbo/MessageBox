@@ -46,7 +46,7 @@ func validationDetails(err error) []string {
 	}
 	var typeErr *json.UnmarshalTypeError
 	if errors.As(err, &typeErr) {
-		return []string{fmt.Sprintf("%s: must be a %s", typeErr.Field, typeErr.Type.String())}
+		return []string{fmt.Sprintf("%s: %s", typeErr.Field, describeType(typeErr.Type))}
 	}
 	return []string{"body: invalid JSON"}
 }
@@ -69,9 +69,24 @@ func describe(fe validator.FieldError) string {
 		return "must be at least " + fe.Param() + " characters"
 	case "max":
 		return "must be at most " + fe.Param() + " characters"
+	case "maxbytes":
+		return "must be at most " + fe.Param() + " bytes"
+	case "username":
+		return "must not be numeric or contain @"
 	default:
 		return "failed " + fe.Tag() + " validation"
 	}
+}
+
+// describeType names the expected JSON type; a Go struct name would mean nothing to the client
+func describeType(expected reflect.Type) string {
+	for expected.Kind() == reflect.Pointer {
+		expected = expected.Elem()
+	}
+	if expected.Kind() == reflect.Struct || expected.Kind() == reflect.Map {
+		return "must be an object"
+	}
+	return "must be a " + expected.String()
 }
 
 // UseJSONFieldNames makes validation details name fields as clients send them (email, not Email)
