@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"messagebox-api-go/internal/apierror"
@@ -12,44 +13,149 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
-func GetInbox(c *gin.Context) {
-	recipientID, _ := strconv.Atoi(c.Query("recipientId"))
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
-	if recipientID == 0 {
-		apierror.Send(c, http.StatusBadRequest, "recipientId is required")
-		return
-	}
+const (
+	defaultMessagePageSize = 10
+	maxMessagePageSize     = 100
+)
 
-	var msgs []models.Message
-	var total int64
-	base := database.DB.Model(&models.Message{}).
-		Where("recipient_id = ? AND deleted_by_recipient IS NULL", recipientID)
-	base.Count(&total)
-	base.Order("sent_at DESC").Limit(limit).Offset((page - 1) * limit).Find(&msgs)
-
-	c.JSON(http.StatusOK, gin.H{"messages": msgs, "total": total, "page": page, "limit": limit})
+// listedMessage is a message in the inbox or sent list; a name is null once that user is deleted
+type listedMessage struct {
+	models.MessageJSON
+	SenderName    *string `json:"senderName"`
+	RecipientName *string `json:"recipientName"`
 }
 
-func GetSent(c *gin.Context) {
-	senderID, _ := strconv.Atoi(c.Query("senderId"))
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
-	if senderID == 0 {
-		apierror.Send(c, http.StatusBadRequest, "senderId is required")
+// messageResponse is what post and reply return, matching Node buildMessageResponse
+type messageResponse struct {
+	models.MessageJSON
+	ThreadID            *uint `json:"threadId"`
+	ReplyTo             *uint `json:"replyTo"`
+	IdempotencyReplayed bool  `json:"idempotencyReplayed"`
+}
+
+// threadMessage is a message in a thread, with the message it replies to (null for the origin)
+type threadMessage struct {
+	models.MessageJSON
+	ReplyTo *uint `json:"replyTo"`
+}
+
+// RequireOwnership has already checked that recipientId is the caller
+func GetInbox(c *gin.Context) {
+	page, limit := messagePage(c)
+	inbox := database.DB.Model(&models.Message{}).
+		Where("recipient_id = ? AND deleted_by_recipient IS NULL", callerID(c))
+
+	var total, unreadTotal int64
+	var msgs []models.Message
+	if err := inbox.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
+	// unreadTotal covers the whole inbox, not just this page, so clients can show an accurate badge
+	if err := inbox.Session(&gorm.Session{}).Where("read_at IS NULL").Count(&unreadTotal).Error; err != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	if err := inbox.Session(&gorm.Session{}).Order("sent_at DESC, id DESC").
+		Limit(limit).Offset((page - 1) * limit).Find(&msgs).Error; err != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	listed, err := withUserNames(msgs)
+	if err != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"messages": listed, "total": total, "unreadTotal": unreadTotal, "page": page, "limit": limit})
+}
 
-	var msgs []models.Message
+// RequireOwnership has already checked that senderId is the caller
+func GetSent(c *gin.Context) {
+	page, limit := messagePage(c)
+	sent := database.DB.Model(&models.Message{}).
+		Where("sender_id = ? AND deleted_by_sender IS NULL", callerID(c))
+
 	var total int64
-	base := database.DB.Model(&models.Message{}).
-		Where("sender_id = ? AND deleted_by_sender IS NULL", senderID)
-	base.Count(&total)
-	base.Order("sent_at DESC").Limit(limit).Offset((page - 1) * limit).Find(&msgs)
+	var msgs []models.Message
+	if err := sent.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	if err := sent.Session(&gorm.Session{}).Order("sent_at DESC, id DESC").
+		Limit(limit).Offset((page - 1) * limit).Find(&msgs).Error; err != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	listed, err := withUserNames(msgs)
+	if err != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"messages": listed, "total": total, "page": page, "limit": limit})
+}
 
-	c.JSON(http.StatusOK, gin.H{"messages": msgs, "total": total, "page": page, "limit": limit})
+// messagePage reads page and limit like Node: a bad limit uses the default, and it is capped at 100
+func messagePage(c *gin.Context) (page, limit int) {
+	page, _ = strconv.Atoi(c.Query("page"))
+	limit, _ = strconv.Atoi(c.Query("limit"))
+	if limit <= 0 {
+		limit = defaultMessagePageSize
+	}
+	return max(page, 1), min(limit, maxMessagePageSize)
+}
+
+// withUserNames adds senderName and recipientName using one users query, so clients don't look up each user
+func withUserNames(msgs []models.Message) ([]listedMessage, error) {
+	var userIDs []uint
+	for _, msg := range msgs {
+		if msg.SenderID != nil {
+			userIDs = append(userIDs, *msg.SenderID)
+		}
+		if msg.RecipientID != nil {
+			userIDs = append(userIDs, *msg.RecipientID)
+		}
+	}
+	var users []models.User
+	if len(userIDs) > 0 {
+		if err := database.DB.Where("id IN ?", userIDs).Find(&users).Error; err != nil {
+			return nil, err
+		}
+	}
+	names := map[uint]string{}
+	for _, user := range users {
+		names[user.ID] = displayName(user)
+	}
+
+	listed := make([]listedMessage, 0, len(msgs))
+	for _, msg := range msgs {
+		listed = append(listed, listedMessage{
+			MessageJSON:   msg.JSON(),
+			SenderName:    nameOf(names, msg.SenderID),
+			RecipientName: nameOf(names, msg.RecipientID),
+		})
+	}
+	return listed, nil
+}
+
+func displayName(user models.User) string {
+	if fullName := strings.TrimSpace(user.FirstName + " " + user.LastName); fullName != "" {
+		return fullName
+	}
+	return user.Username
+}
+
+func nameOf(names map[uint]string, userID *uint) *string {
+	if userID == nil {
+		return nil
+	}
+	name, found := names[*userID]
+	if !found {
+		return nil
+	}
+	return &name
 }
 
 func GetMessage(c *gin.Context) {
@@ -66,39 +172,85 @@ func GetMessage(c *gin.Context) {
 }
 
 func GetThread(c *gin.Context) {
-	originID, err := strconv.ParseUint(c.Param("id"), 10, 0)
+	msgID, err := strconv.ParseUint(c.Param("id"), 10, 0)
 	if err != nil {
 		apierror.Send(c, http.StatusBadRequest, "Invalid id")
 		return
 	}
-	if _, found := findPartyMessage(c, uint(originID)); !found {
+	msg, found := findPartyMessage(c, uint(msgID))
+	if !found {
 		return
 	}
-	var thread models.Thread
-	if err := database.DB.Where("origin_msg = ?", originID).First(&thread).Error; err != nil {
-		apierror.Send(c, http.StatusNotFound, "Thread not found")
+
+	thread, err := findThread(database.DB, msg.ID)
+	if err != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	if thread == nil {
+		c.JSON(http.StatusOK, gin.H{"thread": nil, "messages": []threadMessage{{MessageJSON: msg.JSON()}}})
 		return
 	}
 
 	var links []models.ThreadMessage
-	database.DB.Where("thread_id = ?", thread.ID).Find(&links)
-
+	if err := database.DB.Where("thread_id = ?", thread.ID).Find(&links).Error; err != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
 	ids := []uint{thread.OriginMsg}
-	for _, l := range links {
-		ids = append(ids, l.MsgID)
+	replyTo := map[uint]uint{}
+	for _, link := range links {
+		ids = append(ids, link.MsgID)
+		replyTo[link.MsgID] = link.ReplyTo
 	}
 
+	// A reply can go to anyone, so one thread can hold messages between different people.
+	// The caller sees only those they sent or received and haven't deleted on their side.
 	var msgs []models.Message
-	database.DB.Where("id IN ?", ids).Order("sent_at ASC").Find(&msgs)
-	c.JSON(http.StatusOK, gin.H{"threadId": thread.ID, "messages": msgs})
+	caller := callerID(c)
+	if err := database.DB.Where("id IN ?", ids).
+		Where("((sender_id = ? AND deleted_by_sender IS NULL) OR (recipient_id = ? AND deleted_by_recipient IS NULL))", caller, caller).
+		Order("sent_at ASC, id ASC").Find(&msgs).Error; err != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	threadMessages := make([]threadMessage, 0, len(msgs))
+	for _, threadMsg := range msgs {
+		entry := threadMessage{MessageJSON: threadMsg.JSON()}
+		if parentID, isReply := replyTo[threadMsg.ID]; isReply {
+			entry.ReplyTo = &parentID
+		}
+		threadMessages = append(threadMessages, entry)
+	}
+	c.JSON(http.StatusOK, gin.H{"thread": thread, "messages": threadMessages})
 }
 
+// findThread returns the thread a message started or was added to, or nil when it has none
+func findThread(db *gorm.DB, messageID uint) (*models.Thread, error) {
+	var thread models.Thread
+	result := db.Where("origin_msg = ?", messageID).Limit(1).Find(&thread)
+	if result.Error != nil || result.RowsAffected > 0 {
+		return &thread, result.Error
+	}
+
+	var link models.ThreadMessage
+	result = db.Where("msg_id = ?", messageID).Limit(1).Find(&link)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return nil, result.Error
+	}
+	if err := db.First(&thread, link.ThreadID).Error; err != nil {
+		return nil, err
+	}
+	return &thread, nil
+}
+
+// Only these fields are read from the request; ids, timestamps and read/delete state stay server-controlled
 type createMessageRequest struct {
 	SenderID        models.ID `json:"senderId"        binding:"required"`
 	RecipientID     models.ID `json:"recipientId"     binding:"required"`
-	Subject         *string   `json:"subject"`
-	Body            *string   `json:"body"`
-	SenderAddress   *string   `json:"senderAddress"`
+	Subject         *string   `json:"subject"         binding:"omitempty,max=255"`
+	Body            *string   `json:"body"            binding:"omitempty,max=10000"`
+	SenderAddress   *string   `json:"senderAddress"   binding:"omitempty,max=255"`
 	ClientMessageID *string   `json:"clientMessageId"`
 }
 
@@ -108,7 +260,7 @@ func CreateMessage(c *gin.Context) {
 		apierror.Validation(c, err)
 		return
 	}
-	if !requireCaller(c, req.SenderID) {
+	if !requireCaller(c, req.SenderID) || !requireRecipient(c, req.RecipientID) {
 		return
 	}
 
@@ -116,7 +268,7 @@ func CreateMessage(c *gin.Context) {
 
 	var existing models.Message
 	if err := database.DB.Where("client_message_id = ?", clientID).First(&existing).Error; err == nil {
-		c.JSON(http.StatusOK, gin.H{"message": existing, "idempotencyReplayed": true})
+		c.JSON(http.StatusOK, messageResponse{MessageJSON: existing.JSON(), IdempotencyReplayed: true})
 		return
 	}
 
@@ -129,16 +281,16 @@ func CreateMessage(c *gin.Context) {
 		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"message": msg, "idempotencyReplayed": false})
+	c.JSON(http.StatusCreated, messageResponse{MessageJSON: msg.JSON()})
 }
 
 type replyRequest struct {
 	ReplyToID       models.ID `json:"replyToId"       binding:"required"`
 	SenderID        models.ID `json:"senderId"        binding:"required"`
 	RecipientID     models.ID `json:"recipientId"     binding:"required"`
-	Subject         *string   `json:"subject"`
-	Body            *string   `json:"body"`
-	SenderAddress   *string   `json:"senderAddress"`
+	Subject         *string   `json:"subject"         binding:"omitempty,max=255"`
+	Body            *string   `json:"body"            binding:"omitempty,max=10000"`
+	SenderAddress   *string   `json:"senderAddress"   binding:"omitempty,max=255"`
 	ClientMessageID *string   `json:"clientMessageId"`
 }
 
@@ -151,9 +303,11 @@ func ReplyToMessage(c *gin.Context) {
 	if !requireCaller(c, req.SenderID) {
 		return
 	}
-
 	replyToID := uint(req.ReplyToID)
 	if _, found := findPartyMessage(c, replyToID); !found {
+		return
+	}
+	if !requireRecipient(c, req.RecipientID) {
 		return
 	}
 
@@ -161,7 +315,12 @@ func ReplyToMessage(c *gin.Context) {
 
 	var existing models.Message
 	if err := database.DB.Where("client_message_id = ?", clientID).First(&existing).Error; err == nil {
-		c.JSON(http.StatusOK, gin.H{"message": existing, "idempotencyReplayed": true})
+		replayed := messageResponse{MessageJSON: existing.JSON(), IdempotencyReplayed: true}
+		if err := addReplyMetadata(&replayed, existing.ID); err != nil {
+			apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+			return
+		}
+		c.JSON(http.StatusOK, replayed)
 		return
 	}
 
@@ -170,28 +329,64 @@ func ReplyToMessage(c *gin.Context) {
 		Subject: req.Subject, Body: req.Body,
 		SenderAddress: req.SenderAddress, ClientMessageID: &clientID,
 	}
-	if err := database.DB.Create(&msg).Error; err != nil {
+	// The thread, reply and link are written together, so a failure leaves none of them
+	var thread *models.Thread
+	err := database.DB.Transaction(func(tx *gorm.DB) error {
+		var err error
+		// A reply to a reply joins the thread its parent is in
+		thread, err = findThread(tx, replyToID)
+		if err != nil {
+			return err
+		}
+		if thread == nil {
+			thread = &models.Thread{OriginMsg: replyToID}
+			if err := tx.Create(thread).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Create(&msg).Error; err != nil {
+			return err
+		}
+		return tx.Create(&models.ThreadMessage{ThreadID: thread.ID, MsgID: msg.ID, ReplyTo: replyToID}).Error
+	})
+	if err != nil {
 		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 
-	var thread models.Thread
-	if err := database.DB.Where("origin_msg = ?", replyToID).First(&thread).Error; err != nil {
-		thread = models.Thread{OriginMsg: replyToID}
-		database.DB.Create(&thread)
-	}
-	database.DB.Create(&models.ThreadMessage{
-		ThreadID: thread.ID,
-		MsgID:    msg.ID,
-		ReplyTo:  replyToID,
-	})
+	c.JSON(http.StatusCreated, messageResponse{MessageJSON: msg.JSON(), ThreadID: &thread.ID, ReplyTo: &replyToID})
+}
 
-	c.JSON(http.StatusCreated, gin.H{
-		"message":             msg,
-		"threadId":            thread.ID,
-		"replyTo":             replyToID,
-		"idempotencyReplayed": false,
-	})
+// addReplyMetadata fills threadId and replyTo for a replayed reply from its stored thread link
+func addReplyMetadata(response *messageResponse, messageID uint) error {
+	thread, err := findThread(database.DB, messageID)
+	if err != nil || thread == nil {
+		return err
+	}
+	response.ThreadID = &thread.ID
+	var link models.ThreadMessage
+	result := database.DB.Where("msg_id = ?", messageID).Limit(1).Find(&link)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected > 0 {
+		response.ReplyTo = &link.ReplyTo
+	}
+	return nil
+}
+
+// requireRecipient sends 400 unless the recipient exists; recipient_id is nullable, so the database won't check
+func requireRecipient(c *gin.Context, recipientID models.ID) bool {
+	var count int64
+	if err := database.DB.Model(&models.User{}).Where("id = ?", uint(recipientID)).Count(&count).Error; err != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+		return false
+	}
+	if count == 0 {
+		apierror.Send(c, http.StatusBadRequest, "Recipient not found")
+		return false
+	}
+	return true
 }
 
 type readMessageRequest struct {
@@ -214,12 +409,18 @@ func ReadMessage(c *gin.Context) {
 		apierror.Send(c, http.StatusForbidden, "Forbidden")
 		return
 	}
-	updates := map[string]any{"read_at": time.Now()}
-	if req.ReaderAddress != nil {
-		updates["reader_address"] = *req.ReaderAddress
+	// Keep the first read time and address; later views don't overwrite them
+	if msg.ReadAt == nil {
+		updates := map[string]any{"read_at": time.Now()}
+		if req.ReaderAddress != nil {
+			updates["reader_address"] = *req.ReaderAddress
+		}
+		if err := database.DB.Model(&msg).Updates(updates).Error; err != nil {
+			apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+			return
+		}
 	}
-	database.DB.Model(&msg).Updates(updates)
-	c.JSON(http.StatusOK, msg)
+	c.JSON(http.StatusOK, gin.H{"status": "Message read successfully"})
 }
 
 type deleteMessageRequest struct {
@@ -243,14 +444,20 @@ func DeleteMessage(c *gin.Context) {
 	// A message sent to yourself is deleted on both sides, with one save
 	now := time.Now()
 	updates := map[string]any{}
+	status := ""
 	if msg.SentBy(uint(req.DeletedBy)) {
 		updates["deleted_by_sender"] = now
+		status = "Message deleted successfully by sender"
 	}
 	if msg.ReceivedBy(uint(req.DeletedBy)) {
 		updates["deleted_by_recipient"] = now
+		status = "Message deleted successfully by recipient"
 	}
-	database.DB.Model(&msg).Updates(updates)
-	c.JSON(http.StatusOK, msg)
+	if err := database.DB.Model(&msg).Updates(updates).Error; err != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": status})
 }
 
 func callerID(c *gin.Context) uint {

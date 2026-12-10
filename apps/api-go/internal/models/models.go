@@ -59,6 +59,23 @@ type Message struct {
 
 func (Message) TableName() string { return "messages" }
 
+// MessageJSON is a Message as clients see it. It has no MarshalJSON of its own, so handlers can
+// embed it in a response and add fields such as threadId next to the message fields.
+type MessageJSON Message
+
+// JSON hides the idempotency key once the sender is deleted, since it only meant something to them
+func (m Message) JSON() MessageJSON {
+	out := MessageJSON(m)
+	if m.SenderID == nil {
+		out.ClientMessageID = nil
+	}
+	return out
+}
+
+func (m Message) MarshalJSON() ([]byte, error) {
+	return json.Marshal(m.JSON())
+}
+
 // SentBy and ReceivedBy compare against the sender and recipient, which are null once that user is deleted
 func (m Message) SentBy(userID uint) bool {
 	return m.SenderID != nil && *m.SenderID == userID

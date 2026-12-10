@@ -145,7 +145,7 @@ func TestCreatesReturn201(t *testing.T) {
 		"senderId": alice.ID, "recipientId": bob.ID, "body": "Hi",
 	}, bearer(token))
 	expectStatus(t, post, http.StatusCreated)
-	messageID := decode(t, post)["message"].(map[string]any)["id"]
+	messageID := decode(t, post)["id"]
 
 	reply := s.request(http.MethodPost, "/v1/messages/reply", map[string]any{
 		"replyToId": messageID, "senderId": alice.ID, "recipientId": bob.ID, "body": "Again",
