@@ -204,8 +204,13 @@ func GetThread(c *gin.Context) {
 		replyTo[link.MsgID] = link.ReplyTo
 	}
 
+	// A reply can go to anyone, so one thread can hold messages between different people.
+	// The caller sees only those they sent or received and haven't deleted on their side.
 	var msgs []models.Message
-	if err := database.DB.Where("id IN ?", ids).Order("sent_at ASC, id ASC").Find(&msgs).Error; err != nil {
+	caller := callerID(c)
+	if err := database.DB.Where("id IN ?", ids).
+		Where("((sender_id = ? AND deleted_by_sender IS NULL) OR (recipient_id = ? AND deleted_by_recipient IS NULL))", caller, caller).
+		Order("sent_at ASC, id ASC").Find(&msgs).Error; err != nil {
 		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}

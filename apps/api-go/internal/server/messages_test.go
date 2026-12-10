@@ -444,3 +444,49 @@ func TestReplyReplayReturnsTheThreadAndReplyTo(t *testing.T) {
 		t.Fatalf("unexpected replay %s", rec.Body.String())
 	}
 }
+
+// A reply can go to anyone, so a thread can hold messages between different people.
+// Each caller sees only the thread messages they sent or received and haven't deleted.
+func TestThreadShowsOnlyTheCallersOwnMessages(t *testing.T) {
+	s := newTestServer(t)
+	conv := newConversation(s)
+	carol := s.createUser("carol", "password123")
+	carolToken := s.login("carol", "password123")
+	origin := conv.post(conv.aliceToken, map[string]any{"senderId": conv.alice.ID, "recipientId": conv.bob.ID, "body": "private"})
+	toAlice := conv.reply(conv.bobToken, map[string]any{
+		"replyToId": origin["id"], "senderId": conv.bob.ID, "recipientId": conv.alice.ID, "body": "also private",
+	})
+	toCarol := conv.reply(conv.bobToken, map[string]any{
+		"replyToId": toAlice["id"], "senderId": conv.bob.ID, "recipientId": carol.ID, "body": "for carol",
+	})
+
+	idsSeenBy := func(token string, via any) []any {
+		t.Helper()
+		rec := s.request(http.MethodGet, fmt.Sprintf("/v1/messages/%v/thread", via), nil, bearer(token))
+		expectStatus(t, rec, http.StatusOK)
+		var ids []any
+		for _, msg := range messagesOf(t, decode(t, rec)) {
+			ids = append(ids, msg["id"])
+		}
+		return ids
+	}
+
+	if got := idsSeenBy(carolToken, toCarol["id"]); len(got) != 1 || got[0] != toCarol["id"] {
+		t.Fatalf("carol sees %v, want only %v", got, toCarol["id"])
+	}
+	if got := idsSeenBy(conv.aliceToken, origin["id"]); len(got) != 2 || got[0] != origin["id"] || got[1] != toAlice["id"] {
+		t.Fatalf("alice sees %v", got)
+	}
+	if got := idsSeenBy(conv.bobToken, origin["id"]); len(got) != 3 {
+		t.Fatalf("bob sees %v, want all 3", got)
+	}
+
+	rec := s.request(http.MethodPost, "/v1/messages/delete", map[string]any{"id": toAlice["id"], "deletedBy": conv.alice.ID}, bearer(conv.aliceToken))
+	expectStatus(t, rec, http.StatusOK)
+	if got := idsSeenBy(conv.aliceToken, origin["id"]); len(got) != 1 || got[0] != origin["id"] {
+		t.Fatalf("alice still sees the reply she deleted: %v", got)
+	}
+	if got := idsSeenBy(conv.bobToken, origin["id"]); len(got) != 3 {
+		t.Fatalf("alice's delete hid messages from bob: %v", got)
+	}
+}
