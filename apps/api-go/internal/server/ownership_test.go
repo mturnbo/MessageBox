@@ -28,7 +28,7 @@ func newParty(s *testServer) party {
 	p.aliceToken = s.login("alice", "password123")
 	p.bobToken = s.login("bob", "password123")
 	p.carolToken = s.login("carol", "password123")
-	p.message = models.Message{SenderID: p.alice.ID, RecipientID: p.bob.ID}
+	p.message = models.Message{SenderID: new(p.alice.ID), RecipientID: new(p.bob.ID)}
 	if err := s.db.Create(&p.message).Error; err != nil {
 		s.t.Fatalf("create message failed: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestDeleteSetsOnlyTheCallersSide(t *testing.T) {
 func TestDeletingAMessageToYourselfDeletesBothSides(t *testing.T) {
 	s := newTestServer(t)
 	p := newParty(s)
-	self := models.Message{SenderID: p.alice.ID, RecipientID: p.alice.ID}
+	self := models.Message{SenderID: new(p.alice.ID), RecipientID: new(p.alice.ID)}
 	s.db.Create(&self)
 
 	rec := s.request(http.MethodPost, "/v1/messages/delete", map[string]any{"id": self.ID, "deletedBy": p.alice.ID}, bearer(p.aliceToken))

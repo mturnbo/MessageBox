@@ -17,8 +17,8 @@ func seedMessage(t *testing.T, senderID, recipientID uint) models.Message {
 	db := newTestDB(t)
 	clientID := "test-client-id-" + fmt.Sprint(senderID)
 	msg := models.Message{
-		SenderID:        senderID,
-		RecipientID:     recipientID,
+		SenderID:        new(senderID),
+		RecipientID:     new(recipientID),
 		ClientMessageID: &clientID,
 	}
 	db.Create(&msg)
@@ -31,7 +31,7 @@ func TestGetInbox_ReturnsPaginatedMessages(t *testing.T) {
 	r.GET("/v1/messages/inbox", handlers.GetInbox)
 
 	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("/v1/messages/inbox?recipientId=%d", msg.RecipientID), nil)
+	req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("/v1/messages/inbox?recipientId=%d", *msg.RecipientID), nil)
 	r.ServeHTTP(w, req)
 
 	if w.Code != http.StatusOK {
@@ -67,7 +67,7 @@ func TestGetSent_ReturnsSentMessages(t *testing.T) {
 	r.GET("/v1/messages/sent", handlers.GetSent)
 
 	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("/v1/messages/sent?senderId=%d", msg.SenderID), nil)
+	req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("/v1/messages/sent?senderId=%d", *msg.SenderID), nil)
 	r.ServeHTTP(w, req)
 
 	if w.Code != http.StatusOK {
@@ -77,7 +77,7 @@ func TestGetSent_ReturnsSentMessages(t *testing.T) {
 
 func TestGetMessage_ExistingID_ReturnsMessage(t *testing.T) {
 	msg := seedMessage(t, 5, 6)
-	r := newTestRouterAs(msg.SenderID)
+	r := newTestRouterAs(*msg.SenderID)
 	r.GET("/v1/messages/:id", handlers.GetMessage)
 
 	w := httptest.NewRecorder()
@@ -229,7 +229,7 @@ func TestGetThread_AfterReply_ReturnsAllMessages(t *testing.T) {
 
 func TestReadMessage_SetsReadAt(t *testing.T) {
 	msg := seedMessage(t, 11, 12)
-	r := newTestRouterAs(msg.RecipientID)
+	r := newTestRouterAs(*msg.RecipientID)
 	r.POST("/v1/messages/read", handlers.ReadMessage)
 
 	payload := fmt.Sprintf(`{"id":%d}`, msg.ID)
@@ -245,10 +245,10 @@ func TestReadMessage_SetsReadAt(t *testing.T) {
 
 func TestDeleteMessage_SoftDeletesBySender(t *testing.T) {
 	msg := seedMessage(t, 13, 14)
-	r := newTestRouterAs(msg.SenderID)
+	r := newTestRouterAs(*msg.SenderID)
 	r.POST("/v1/messages/delete", handlers.DeleteMessage)
 
-	payload := fmt.Sprintf(`{"id":%d,"deletedBy":%d}`, msg.ID, msg.SenderID)
+	payload := fmt.Sprintf(`{"id":%d,"deletedBy":%d}`, msg.ID, *msg.SenderID)
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest(http.MethodPost, "/v1/messages/delete", bytes.NewBufferString(payload))
 	req.Header.Set("Content-Type", "application/json")

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"messagebox-api-go/internal/database"
+	"messagebox-api-go/internal/handlers"
 	"messagebox-api-go/internal/middleware"
 	"messagebox-api-go/internal/models"
 
@@ -36,6 +37,7 @@ func newTestDB(t *testing.T) *gorm.DB {
 
 func newTestRouter() *gin.Engine {
 	gin.SetMode(gin.TestMode)
+	handlers.RegisterValidators()
 	return gin.New()
 }
 

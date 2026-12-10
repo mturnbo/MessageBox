@@ -121,7 +121,7 @@ func CreateMessage(c *gin.Context) {
 	}
 
 	msg := models.Message{
-		SenderID: uint(req.SenderID), RecipientID: uint(req.RecipientID),
+		SenderID: new(uint(req.SenderID)), RecipientID: new(uint(req.RecipientID)),
 		Subject: req.Subject, Body: req.Body,
 		SenderAddress: req.SenderAddress, ClientMessageID: &clientID,
 	}
@@ -166,7 +166,7 @@ func ReplyToMessage(c *gin.Context) {
 	}
 
 	msg := models.Message{
-		SenderID: uint(req.SenderID), RecipientID: uint(req.RecipientID),
+		SenderID: new(uint(req.SenderID)), RecipientID: new(uint(req.RecipientID)),
 		Subject: req.Subject, Body: req.Body,
 		SenderAddress: req.SenderAddress, ClientMessageID: &clientID,
 	}
@@ -210,7 +210,7 @@ func ReadMessage(c *gin.Context) {
 		return
 	}
 	// The sender already knows the message exists, but only the recipient can mark it read
-	if msg.RecipientID != callerID(c) {
+	if !msg.ReceivedBy(callerID(c)) {
 		apierror.Send(c, http.StatusForbidden, "Forbidden")
 		return
 	}
@@ -243,10 +243,10 @@ func DeleteMessage(c *gin.Context) {
 	// A message sent to yourself is deleted on both sides, with one save
 	now := time.Now()
 	updates := map[string]any{}
-	if uint(req.DeletedBy) == msg.SenderID {
+	if msg.SentBy(uint(req.DeletedBy)) {
 		updates["deleted_by_sender"] = now
 	}
-	if uint(req.DeletedBy) == msg.RecipientID {
+	if msg.ReceivedBy(uint(req.DeletedBy)) {
 		updates["deleted_by_recipient"] = now
 	}
 	database.DB.Model(&msg).Updates(updates)
@@ -272,7 +272,7 @@ func requireCaller(c *gin.Context, id models.ID) bool {
 func findPartyMessage(c *gin.Context, id uint) (models.Message, bool) {
 	var msg models.Message
 	err := database.DB.First(&msg, id).Error
-	if err != nil || (msg.SenderID != callerID(c) && msg.RecipientID != callerID(c)) {
+	if err != nil || (!msg.SentBy(callerID(c)) && !msg.ReceivedBy(callerID(c))) {
 		apierror.Send(c, http.StatusNotFound, "Message not found")
 		return models.Message{}, false
 	}
