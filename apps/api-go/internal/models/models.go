@@ -2,8 +2,10 @@ package models
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -63,11 +65,17 @@ func (Message) TableName() string { return "messages" }
 // embed it in a response and add fields such as threadId next to the message fields.
 type MessageJSON Message
 
-// JSON hides the idempotency key once the sender is deleted, since it only meant something to them
+// JSON shows the idempotency key as the sender sent it, without the "<senderId>:" prefix it is
+// stored with. Once the sender is deleted the key is hidden, since it only meant something to them.
 func (m Message) JSON() MessageJSON {
 	out := MessageJSON(m)
 	if m.SenderID == nil {
 		out.ClientMessageID = nil
+		return out
+	}
+	if m.ClientMessageID != nil {
+		key := strings.TrimPrefix(*m.ClientMessageID, fmt.Sprintf("%d:", *m.SenderID))
+		out.ClientMessageID = &key
 	}
 	return out
 }
