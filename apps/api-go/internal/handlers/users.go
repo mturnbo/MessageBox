@@ -85,7 +85,7 @@ func CreateUser(c *gin.Context) {
 }
 
 type updateUserRequest struct {
-	ID         uint `json:"id" binding:"required"`
+	ID         models.ID `json:"id" binding:"required"`
 	UserUpdate struct {
 		Username      *string `json:"username"`
 		Email         *string `json:"email"`
@@ -102,9 +102,12 @@ func UpdateUser(c *gin.Context) {
 		apierror.Validation(c, err)
 		return
 	}
+	if !requireCaller(c, req.ID) {
+		return
+	}
 
 	var user models.User
-	if err := database.DB.First(&user, req.ID).Error; err != nil {
+	if err := database.DB.First(&user, uint(req.ID)).Error; err != nil {
 		apierror.Send(c, http.StatusNotFound, "User not found")
 		return
 	}
