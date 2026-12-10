@@ -1,6 +1,7 @@
 package handlers_test
 
 import (
+	"fmt"
 	"testing"
 
 	"messagebox-api-go/internal/database"
@@ -49,4 +50,18 @@ func newTestRouterAs(userID uint) *gin.Engine {
 		c.Next()
 	})
 	return r
+}
+
+// seedUsersWithIDs stores users with fixed ids, for handlers that check the sender or recipient exists
+func seedUsersWithIDs(t *testing.T, db *gorm.DB, ids ...uint) {
+	t.Helper()
+	for _, id := range ids {
+		user := models.User{
+			ID: id, Username: fmt.Sprintf("user%d", id), Email: fmt.Sprintf("user%d@example.com", id),
+			PasswordHash: "unused", FirstName: "Test", LastName: "User",
+		}
+		if err := db.Create(&user).Error; err != nil {
+			t.Fatalf("seed user %d failed: %v", id, err)
+		}
+	}
 }

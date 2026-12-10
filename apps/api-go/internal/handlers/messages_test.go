@@ -15,6 +15,7 @@ import (
 func seedMessage(t *testing.T, senderID, recipientID uint) models.Message {
 	t.Helper()
 	db := newTestDB(t)
+	seedUsersWithIDs(t, db, senderID, recipientID)
 	clientID := "test-client-id-" + fmt.Sprint(senderID)
 	msg := models.Message{
 		SenderID:        new(senderID),
@@ -27,7 +28,7 @@ func seedMessage(t *testing.T, senderID, recipientID uint) models.Message {
 
 func TestGetInbox_ReturnsPaginatedMessages(t *testing.T) {
 	msg := seedMessage(t, 1, 2)
-	r := newTestRouter()
+	r := newTestRouterAs(*msg.RecipientID)
 	r.GET("/v1/messages/inbox", handlers.GetInbox)
 
 	w := httptest.NewRecorder()
@@ -47,23 +48,9 @@ func TestGetInbox_ReturnsPaginatedMessages(t *testing.T) {
 	}
 }
 
-func TestGetInbox_MissingRecipientID_Returns400(t *testing.T) {
-	newTestDB(t)
-	r := newTestRouter()
-	r.GET("/v1/messages/inbox", handlers.GetInbox)
-
-	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodGet, "/v1/messages/inbox", nil)
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want 400", w.Code)
-	}
-}
-
 func TestGetSent_ReturnsSentMessages(t *testing.T) {
 	msg := seedMessage(t, 3, 4)
-	r := newTestRouter()
+	r := newTestRouterAs(*msg.SenderID)
 	r.GET("/v1/messages/sent", handlers.GetSent)
 
 	w := httptest.NewRecorder()
@@ -104,7 +91,7 @@ func TestGetMessage_NotFound_Returns404(t *testing.T) {
 }
 
 func TestCreateMessage_ValidPayload_ReturnsMessage(t *testing.T) {
-	newTestDB(t)
+	seedUsersWithIDs(t, newTestDB(t), 1, 2)
 	r := newTestRouterAs(1)
 	r.POST("/v1/messages/post", handlers.CreateMessage)
 
@@ -125,7 +112,7 @@ func TestCreateMessage_ValidPayload_ReturnsMessage(t *testing.T) {
 }
 
 func TestCreateMessage_DuplicateClientID_ReturnsIdempotencyReplayed(t *testing.T) {
-	newTestDB(t)
+	seedUsersWithIDs(t, newTestDB(t), 1, 2)
 	r := newTestRouterAs(1)
 	r.POST("/v1/messages/post", handlers.CreateMessage)
 
