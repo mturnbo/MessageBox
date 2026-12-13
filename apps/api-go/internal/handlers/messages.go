@@ -1,10 +1,16 @@
 package handlers
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"messagebox-api-go/internal/apierror"
 	"messagebox-api-go/internal/database"
@@ -12,13 +18,14 @@ import (
 	"messagebox-api-go/internal/models"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
 const (
-	defaultMessagePageSize = 10
-	maxMessagePageSize     = 100
+	defaultMessagePageSize   = 10
+	maxMessagePageSize       = 100
+	maxClientMessageIDLength = 200
+	autoKeyWindow            = 30 * time.Second
 )
 
 // listedMessage is a message in the inbox or sent list; a name is null once that user is deleted
@@ -264,20 +271,23 @@ func CreateMessage(c *gin.Context) {
 		return
 	}
 
-	clientID := resolveClientID(req.ClientMessageID, c.GetHeader("Idempotency-Key"))
-
-	var existing models.Message
-	if err := database.DB.Where("client_message_id = ?", clientID).First(&existing).Error; err == nil {
-		c.JSON(http.StatusOK, messageResponse{MessageJSON: existing.JSON(), IdempotencyReplayed: true})
+	fields := requestFields{
+		SenderID: uint(req.SenderID), RecipientID: uint(req.RecipientID),
+		Subject: req.Subject, Body: req.Body, SenderAddress: req.SenderAddress,
+	}
+	clientID, ok := resolveClientMessageID(c, req.ClientMessageID, fields)
+	if !ok {
 		return
 	}
 
-	msg := models.Message{
-		SenderID: new(uint(req.SenderID)), RecipientID: new(uint(req.RecipientID)),
-		Subject: req.Subject, Body: req.Body,
-		SenderAddress: req.SenderAddress, ClientMessageID: &clientID,
+	msg := fields.message(clientID)
+	// The unique index on client_message_id decides replays, so two concurrent requests can't both insert
+	err := database.DB.Create(&msg).Error
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		sendReplay(c, clientID, fields)
+		return
 	}
-	if err := database.DB.Create(&msg).Error; err != nil {
+	if err != nil {
 		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
@@ -311,24 +321,16 @@ func ReplyToMessage(c *gin.Context) {
 		return
 	}
 
-	clientID := resolveClientID(req.ClientMessageID, "")
-
-	var existing models.Message
-	if err := database.DB.Where("client_message_id = ?", clientID).First(&existing).Error; err == nil {
-		replayed := messageResponse{MessageJSON: existing.JSON(), IdempotencyReplayed: true}
-		if err := addReplyMetadata(&replayed, existing.ID); err != nil {
-			apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
-			return
-		}
-		c.JSON(http.StatusOK, replayed)
+	fields := requestFields{
+		ReplyToID: &replyToID, SenderID: uint(req.SenderID), RecipientID: uint(req.RecipientID),
+		Subject: req.Subject, Body: req.Body, SenderAddress: req.SenderAddress,
+	}
+	clientID, ok := resolveClientMessageID(c, req.ClientMessageID, fields)
+	if !ok {
 		return
 	}
 
-	msg := models.Message{
-		SenderID: new(uint(req.SenderID)), RecipientID: new(uint(req.RecipientID)),
-		Subject: req.Subject, Body: req.Body,
-		SenderAddress: req.SenderAddress, ClientMessageID: &clientID,
-	}
+	msg := fields.message(clientID)
 	// The thread, reply and link are written together, so a failure leaves none of them
 	var thread *models.Thread
 	err := database.DB.Transaction(func(tx *gorm.DB) error {
@@ -349,30 +351,16 @@ func ReplyToMessage(c *gin.Context) {
 		}
 		return tx.Create(&models.ThreadMessage{ThreadID: thread.ID, MsgID: msg.ID, ReplyTo: replyToID}).Error
 	})
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		sendReplay(c, clientID, fields)
+		return
+	}
 	if err != nil {
 		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 
 	c.JSON(http.StatusCreated, messageResponse{MessageJSON: msg.JSON(), ThreadID: &thread.ID, ReplyTo: &replyToID})
-}
-
-// addReplyMetadata fills threadId and replyTo for a replayed reply from its stored thread link
-func addReplyMetadata(response *messageResponse, messageID uint) error {
-	thread, err := findThread(database.DB, messageID)
-	if err != nil || thread == nil {
-		return err
-	}
-	response.ThreadID = &thread.ID
-	var link models.ThreadMessage
-	result := database.DB.Where("msg_id = ?", messageID).Limit(1).Find(&link)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected > 0 {
-		response.ReplyTo = &link.ReplyTo
-	}
-	return nil
 }
 
 // requireRecipient sends 400 unless the recipient exists; recipient_id is nullable, so the database won't check
@@ -486,12 +474,95 @@ func findPartyMessage(c *gin.Context, id uint) (models.Message, bool) {
 	return msg, true
 }
 
-func resolveClientID(bodyKey *string, header string) string {
-	if bodyKey != nil && *bodyKey != "" {
-		return *bodyKey
+// requestFields are the parts of a post or reply that make two requests the same request.
+// The JSON field order matches the request hash in Node's message controller.
+type requestFields struct {
+	ReplyToID     *uint   `json:"replyToId"`
+	SenderID      uint    `json:"senderId"`
+	RecipientID   uint    `json:"recipientId"`
+	Subject       *string `json:"subject"`
+	Body          *string `json:"body"`
+	SenderAddress *string `json:"senderAddress"`
+}
+
+func (f requestFields) hash() string {
+	encoded, _ := json.Marshal(f)
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:])
+}
+
+// message builds the row to insert; ids, timestamps and read/delete state stay server-controlled
+func (f requestFields) message(clientID string) models.Message {
+	return models.Message{
+		SenderID: new(f.SenderID), RecipientID: new(f.RecipientID),
+		Subject: f.Subject, Body: f.Body,
+		SenderAddress: f.SenderAddress, ClientMessageID: &clientID,
 	}
-	if header != "" {
-		return header
+}
+
+// resolveClientMessageID returns the key a message is stored under, as Node and Python do.
+// An explicit key (the Idempotency-Key header, else the body's clientMessageId) is stored as
+// "<senderId>:<key>", so two users can use the same key. Without one, identical requests within
+// 30 seconds share "auto:<hash of the request fields>:<window>", so a double-submit is deduplicated.
+func resolveClientMessageID(c *gin.Context, bodyKey *string, fields requestFields) (string, bool) {
+	key, source := c.GetHeader("Idempotency-Key"), "Idempotency-Key"
+	if key == "" && bodyKey != nil {
+		key, source = *bodyKey, "clientMessageId"
 	}
-	return uuid.NewString()
+	if key == "" {
+		window := time.Now().UnixMilli() / autoKeyWindow.Milliseconds()
+		return fmt.Sprintf("auto:%s:%d", fields.hash(), window), true
+	}
+	// client_message_id is VARCHAR(255); this leaves room for the sender prefix
+	if utf8.RuneCountInString(key) > maxClientMessageIDLength {
+		detail := fmt.Sprintf("%s: must be at most %d characters", source, maxClientMessageIDLength)
+		apierror.Send(c, http.StatusBadRequest, "Validation error", detail)
+		return "", false
+	}
+	return fmt.Sprintf("%d:%s", fields.SenderID, key), true
+}
+
+// sendReplay answers a request whose key is already stored: 200 with the original message when it
+// is the same request, 409 when the key was reused for a different one
+func sendReplay(c *gin.Context, clientID string, requested requestFields) {
+	var existing models.Message
+	result := database.DB.Where("client_message_id = ?", clientID).Limit(1).Find(&existing)
+	if result.Error != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	if result.RowsAffected == 0 {
+		apierror.Send(c, http.StatusConflict, "Message request already processed but response could not be reconstructed")
+		return
+	}
+
+	var link models.ThreadMessage
+	linkResult := database.DB.Where("msg_id = ?", existing.ID).Limit(1).Find(&link)
+	if linkResult.Error != nil {
+		apierror.Send(c, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+
+	stored := requestFields{
+		SenderID: valueOrZero(existing.SenderID), RecipientID: valueOrZero(existing.RecipientID),
+		Subject: existing.Subject, Body: existing.Body, SenderAddress: existing.SenderAddress,
+	}
+	response := messageResponse{MessageJSON: existing.JSON(), IdempotencyReplayed: true}
+	if linkResult.RowsAffected > 0 {
+		stored.ReplyToID = &link.ReplyTo
+		response.ThreadID = &link.ThreadID
+		response.ReplyTo = &link.ReplyTo
+	}
+	if stored.hash() != requested.hash() {
+		apierror.Send(c, http.StatusConflict, "clientMessageId reuse with different payload is not allowed")
+		return
+	}
+	c.JSON(http.StatusOK, response)
+}
+
+func valueOrZero(id *uint) uint {
+	if id == nil {
+		return 0
+	}
+	return *id
 }
